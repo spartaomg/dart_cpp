@@ -139,6 +139,7 @@
     <ClCompile Include="char2petscii.cpp" />
     <ClCompile Include="charsettab.cpp" />
     <ClCompile Include="dart.cpp" />
+    <ClCompile Include="petcharsettab.cpp" />
     <ClCompile Include="petscii2dirart.cpp" />
     <ClCompile Include="pixelcnttab.cpp" />
     <ClCompile Include="thirdparty\lodepng.cpp" />

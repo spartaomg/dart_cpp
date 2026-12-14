@@ -1,6 +1,5 @@
 
 #define DEBUG
-#define AddBlockCount
 
 #include "common.h"
 #include "thirdparty/gif.h"
@@ -18,6 +17,7 @@ int GifFrameCount = 0;
 int CycleCount = 0;
 int CyclesPerChar = 358;
 int CyclesPerInsert = 1814;
+int CyclesPerDelete = 260; //+40 cycles/per char moved
 int CyclesPerClr = 40000;
 int CyclesPerScroll = 34000;
 int CyclesPerBlockCnt0 = 884;
@@ -97,6 +97,10 @@ unsigned char ColorLtGreen = 13;
 unsigned char ColorLtBlue = 14;
 unsigned char ColorLtGrey = 15;
 
+unsigned char DefaultColor = ColorLtBlue;
+unsigned char DefaultBkgColor = ColorBlue;
+unsigned char DefaultBorderColor = ColorLtBlue;
+
 string C64PaletteNames[23] {
 "00 (C64HQ)",
 "01 (C64S)",
@@ -138,7 +142,7 @@ string BasicTokenNames[76]{
 	"LEFT$", "RIGHT$","MID$",  "GO"
 };
 
-unsigned int BkgColor = 0;  // ColorBlue;       //dark blue
+unsigned int BkgColor = DefaultBkgColor;  // ColorBlue;       //dark blue
 //unsigned int ForeColor = ColorLtBlue;      //light blue
 
 enum class DiskFormat
@@ -183,8 +187,6 @@ vector <unsigned char> ScreenLines{};	//Enumarates single and double screen rows
 size_t FirstScreenLineIndex = 0;		//Index of the topmost visible line on the screen in ScreenLines
 size_t LastScreenLineIndex = 0;			//Index of the last visible line on the screen in ScreenLines
 
-bool DoubleLineScroll = false;
-
 size_t ScrLeft = 0;
 size_t ScrTop = 0;
 size_t ScrWidth = 0;
@@ -199,15 +201,13 @@ const int MaxNumDirEntriesPET8 = ((0x2000 - 0x400) / 0x20) - 2; //222 + header +
 const int MaxNumDirEntriesPET16 = ((0x4000 - 0x400) / 0x20) - 2; //478 + header + blocks free
 const int MaxNumDirEntriesPET32 = ((0x8000 - 0x400) / 0x20) - 2; //990 + header + blocks free
 
-//const int MaxNumDirEntriesD64 = ((0xa000 - 0x800) / 0x20) - 2; //1214 + header + blocks free
-//const int MaxNumDirEntriesD81D82 = 1581;
 int MaxNumDirEntries = MaxNumDirEntriesC64;
 
 #ifdef DEBUG
     int ThisDirEntry = 0;
 #endif
 
-unsigned char CurrentColor = ColorLtBlue;      //We start with light blue
+unsigned char CurrentColor = DefaultColor;      //We start with light blue
 
 bool QuotedText = false;
 bool KernalQuote = false;
@@ -251,7 +251,8 @@ typedef struct tagBITMAPINFO {
 BITMAPINFO BmpInfo;
 BITMAPINFOHEADER BmpInfoHeader;
 
-unsigned char DriveFileTypeTable[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45,0x45,0x52,0x53,0x45,0x4c,0x51,0x47,0x52,0x4c,0x08,0x00,0x00 };
+unsigned char DriveFileTypeTable1541[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45,0x45,0x52,0x53,0x45,0x4c,0x51,0x47,0x52,0x4c,0x08,0x00,0x00 };
+unsigned char DriveFileTypeTable8250[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45,0x45,0x52,0x53,0x45,0x4c,0x51,0x47,0x52,0x4c,0x00,0x3f,0x7f };
 unsigned char DriveFileTypeTable1581[(6 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x43,0x45,0x45,0x52,0x53,0x45,0x42,0x4c,0x51,0x47,0x52,0x4c,0x4d,0x00,0x3f,0xff };
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -452,14 +453,23 @@ bool SetMaxNumDirEntries()
 	else if (argTargetMachine == "pet8")
 	{
 		MaxNumDirEntries = MaxNumDirEntriesPET8;
+		DefaultBorderColor = ColorBlack;
+		DefaultBkgColor = ColorBlack;
+		DefaultColor = ColorGreen;
 	}
 	else if (argTargetMachine == "pet16")
 	{
 		MaxNumDirEntries = MaxNumDirEntriesPET16;
+		DefaultBorderColor = ColorBlack;
+		DefaultBkgColor = ColorBlack;
+		DefaultColor = ColorGreen;
 	}
 	else if (argTargetMachine == "pet32")
 	{
 		MaxNumDirEntries = MaxNumDirEntriesPET32;
+		DefaultBorderColor = ColorBlack;
+		DefaultBkgColor = ColorBlack;
+		DefaultColor = ColorGreen;
 	}
 	else
 	{
@@ -483,7 +493,6 @@ void ConfigureInFormat(string IT)
 		InFormatDiskNameOffset = 0x06;
 		InFormatDiskIdOffset = 0x18;
 		InFormatBitmapBytes = 4;
-		//MaxNumDirEntries = MaxNumDirEntriesD81D82;
 	}
 	else if (IT == "d81")
 	{
@@ -495,7 +504,6 @@ void ConfigureInFormat(string IT)
 		InFormatDiskNameOffset = 0x04;
 		InFormatDiskIdOffset = 0x16;
 		InFormatBitmapBytes = 5;
-		//MaxNumDirEntries = MaxNumDirEntriesD81D82;
 	}
 	else
 	{
@@ -507,7 +515,6 @@ void ConfigureInFormat(string IT)
 		InFormatDiskNameOffset = 0x90;
 		InFormatDiskIdOffset = 0xa2;
 		InFormatBitmapBytes = 3;
-		//MaxNumDirEntries = MaxNumDirEntriesD64;
 	}
 }
 
@@ -525,7 +532,6 @@ void ConfigureOutFormat(string OT)
         OutFormatDiskNameOffset = 0x06;
         OutFormatDiskIdOffset = 0x18;
 		OutFormatBitmapBytes = 4;
-        //MaxNumDirEntries = MaxNumDirEntriesD81D82;
     }
     else if (OT == "d81")
     {
@@ -537,7 +543,6 @@ void ConfigureOutFormat(string OT)
         OutFormatDiskNameOffset = 0x04;
         OutFormatDiskIdOffset = 0x16;
 		OutFormatBitmapBytes = 5;
-		//MaxNumDirEntries = MaxNumDirEntriesD81D82;
     }
     else
     {
@@ -549,7 +554,6 @@ void ConfigureOutFormat(string OT)
         OutFormatDiskNameOffset = 0x90;
         OutFormatDiskIdOffset = 0xa2;
 		OutFormatBitmapBytes = 3;
-		//MaxNumDirEntries = MaxNumDirEntriesD64;
     }
 }
 
@@ -817,13 +821,26 @@ void SetGifPixel(int X, int Y, unsigned int Col)
 void DrawGifChar(unsigned char Char, unsigned char Col, int GifX, int GifY)
 {
 
-    int Color = c64palettes[(PaletteIdx * 16) + ColorLtBlue];  //Default = light blue
-    int BkgColor = c64palettes[(PaletteIdx * 16) + ColorBlue];
+    int Color = c64palettes[(PaletteIdx * 16) + DefaultColor];  //Default = light blue
+    int BkgColor = c64palettes[(PaletteIdx * 16) + DefaultBkgColor];
 
-    if (Col < 0x10)
+	if (Col == DefaultBkgColor)
+	{
+		return;
+	}
+	
+	if (Col < 0x10)
     {
-        Color = c64palettes[(PaletteIdx * 16) + Col];
+		if (argTargetMachine == "c64")
+		{
+			Color = c64palettes[(PaletteIdx * 16) + Col];
+		}
     }
+	else
+	{
+		return;
+	}
+
 
     unsigned int px = Char % 16;    //lower nibble
     unsigned int py = Char / 16;    //upper nibble
@@ -832,16 +849,33 @@ void DrawGifChar(unsigned char Char, unsigned char Col, int GifX, int GifY)
     {
         for (int x = 0; x < 8; x++)
         {
-            unsigned int CharSetPos = (CharSet * CharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
+			if (argTargetMachine == "c64")
+			{
+				unsigned int CharSetPos = (CharSet * CharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
+	
+				if (CharSetTab[CharSetPos] == 1)
+				{
+					SetGifPixel((size_t)GifX + x, (size_t)GifY + y, Color);
+				}
+				else
+				{
+					SetGifPixel((size_t)GifX + x, (size_t)GifY + y, BkgColor);
+				}
+			}
+			else
+			{
+				unsigned int CharSetPos = (CharSet * PETCharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
+	
+				if (PETCharSetTab[CharSetPos] == 1)
+				{
+					SetGifPixel((size_t)GifX + x, (size_t)GifY + y, Color);
+				}
+				else
+				{
+					SetGifPixel((size_t)GifX + x, (size_t)GifY + y, BkgColor);
+				}
+			}
 
-            if (CharSetTab[CharSetPos] == 1)
-            {
-                SetGifPixel((size_t)GifX + x, (size_t)GifY + y, Color);
-            }
-            else
-            {
-                SetGifPixel((size_t)GifX + x, (size_t)GifY + y, BkgColor);
-            }
         }
     }
 
@@ -858,8 +892,8 @@ void CreateGifFrame(uint32_t Delay)
 
 	GifFrameCount += Delay / 2;
 
-	unsigned int BorderColor = c64palettes[(PaletteIdx * 16) + ColorLtBlue];
-	BkgColor = c64palettes[(PaletteIdx * 16) + ColorBlue];
+	unsigned int BorderColor = c64palettes[(PaletteIdx * 16) + DefaultBorderColor];
+	BkgColor = c64palettes[(PaletteIdx * 16) + DefaultBkgColor];
 
 	int R0 = (BorderColor >> 16) & 0xff;
 	int G0 = (BorderColor >> 8) & 0xff;
@@ -963,13 +997,25 @@ bool NextLine()
 
 void DrawChar(unsigned char Char, unsigned char Col, int PngX, int PngY)
 {
-    int Color = c64palettes[(PaletteIdx * 16) + ColorLtBlue];  //Default = light blue
-    int BkgColor = c64palettes[(PaletteIdx * 16) + ColorBlue];
+    int Color = c64palettes[(PaletteIdx * 16) + DefaultColor];  //Default = light blue
+    int BkgColor = c64palettes[(PaletteIdx * 16) + DefaultBkgColor];
 
-    if (Col < 0x10)
-    {
-        Color = c64palettes[(PaletteIdx * 16) + Col];
-    }
+	if (Col == DefaultBkgColor)
+	{
+		return;
+	}
+
+	if (Col < 0x10)
+	{
+		if (argTargetMachine == "c64")
+		{
+			Color = c64palettes[(PaletteIdx * 16) + Col];
+		}
+	}
+	else
+	{
+		return;
+	}
     
     unsigned int px = Char % 16;    //lower nibble
     unsigned int py = Char / 16;    //upper nibble
@@ -978,16 +1024,32 @@ void DrawChar(unsigned char Char, unsigned char Col, int PngX, int PngY)
     {
         for (int x = 0; x < 8; x++)
         {
-            unsigned int CharSetPos = (CharSet * CharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
+			if (argTargetMachine == "c64")
+			{
+				unsigned int CharSetPos = (CharSet * CharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
 
-            if (CharSetTab[CharSetPos] == 1)
-            {
-                SetPixel((size_t)PngX + x, (size_t)PngY + y, Color);
-            }
-            else
-            {
-                SetPixel((size_t)PngX + x, (size_t)PngY + y, BkgColor);
-            }
+				if (CharSetTab[CharSetPos] == 1)
+				{
+					SetPixel((size_t)PngX + x, (size_t)PngY + y, Color);
+				}
+				else
+				{
+					SetPixel((size_t)PngX + x, (size_t)PngY + y, BkgColor);
+				}
+			}
+			else
+			{
+				unsigned int CharSetPos = (CharSet * PETCharSetTab_size / 2) + (py * 8 * 128) + (y * 128) + (px * 8) + x;
+
+				if (PETCharSetTab[CharSetPos] == 1)
+				{
+					SetPixel((size_t)PngX + x, (size_t)PngY + y, Color);
+				}
+				else
+				{
+					SetPixel((size_t)PngX + x, (size_t)PngY + y, BkgColor);
+				}
+			}
         }
     }
 }
@@ -1004,9 +1066,17 @@ void OutputDel()
             ScrRam[(size_t)(CharY * 80) + x] = ScrRam[(size_t)(CharY * 80) + x + 1];
             ColRam[(size_t)(CharY * 80) + x] = ColRam[(size_t)(CharY * 80) + x + 1];
         }
-        ScrRam[(size_t)(CharY * 80) + 79] = 0x20;					//0x00;
-		ColRam[(size_t)(CharY * 80) + 79] = CurrentColor;			//0xff;
-    }
+        ScrRam[(size_t)(CharY * 80) + 79] = 0x00;					//0x00;
+		ColRam[(size_t)(CharY * 80) + 79] = 0xff;					//0xff;
+
+		//Get logical line length
+		int LastX = 39;
+		if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+		{
+			LastX = 79;
+		}
+		AddCycles(CyclesPerDelete + (LastX - CharX) * 40);
+	}
     else if (CharY > 0 && ScreenY > 0)	//Do not let cursor delete beyond the top left corner
     {
         CharY--;
@@ -1019,9 +1089,11 @@ void OutputDel()
         {
             CharX = 39;
         }
-        ScrRam[(size_t)(CharY * 80) + CharX] = 0x20;				//0x00;
-		ColRam[(size_t)(CharY * 80) + CharX] = CurrentColor;		//0xff;
-    }
+        ScrRam[(size_t)(CharY * 80) + CharX] = 0x00;				//0x00;
+		ColRam[(size_t)(CharY * 80) + CharX] = 0xff;				//0xff;
+
+		AddCycles(CyclesPerDelete + 40);
+	}
 
     if (ScreenX > 0)
     {
@@ -1115,7 +1187,6 @@ void OutputInsert()
 
 void OutputToScreen(unsigned char ThisChar)
 {
-
 	AddCycles(CyclesPerChar);
 
 	if (ThisChar == 0x22)
@@ -1230,6 +1301,12 @@ void OutputCR()
 	AddCycles(434);
 
 	//CreateGifFrame(2);	//Create gif frame before moving cursor to the next screen line
+
+	//if (ScrRam[(size_t)CharY * 80 + CharX] == 0x20 || ScrRam[(size_t)CharY * 80 + CharX] == 0x00 || ColRam[(size_t)CharY * 80 + CharX] == 0xff || ColRam[(size_t)CharY * 80 + CharX] == 0x06)
+	//{
+	//	ScrRam[(size_t)CharY * 80 + CharX] = 0x5e;
+	//	ColRam[(size_t)CharY * 80 + CharX] = 0x56;
+	//}
 
 	if (CharX < 40 && ScrRam[(size_t)CharY * 80 + 40] != 0x00)
 	{
@@ -1461,15 +1538,21 @@ bool chrout(unsigned char ThisChar)
         }
         else
         {
-
-            if (ThisChar < 0x60)
-            {
-                ThisChar &= 0x3f;
-            }
-            else
-            {
-                ThisChar &= 0xdf;
-            }
+			if (argTargetMachine != "c64")
+			{
+				ThisChar &= 0x3f;
+			}
+			else
+			{
+				if (ThisChar < 0x60)
+				{
+					ThisChar &= 0x3f;
+				}
+				else
+				{
+					ThisChar &= 0xdf;
+				}
+			}
 
             if (ThisChar == 0x22)
             {
@@ -1496,6 +1579,17 @@ bool chrout(unsigned char ThisChar)
         //---------------------------------------------
 
         ThisChar &= 0x7f;
+
+		if (argTargetMachine != "c64")
+		{
+			if (ThisChar == 0x1b)
+			{
+				NumInserts = 0;
+				InvertedText = false;
+				KernalQuote = false;
+				return true;
+			}
+		}
 
         if (ThisChar == 0x7f)
         {
@@ -1647,7 +1741,39 @@ bool chrout(unsigned char ThisChar)
                                 }
                                 return true;
                             }
-                            else
+							else if (argTargetMachine != "c64")
+							{
+								if (ThisChar == 0x16)
+								{
+									//$96 - PET: erase to left (excluding CharX)
+									return true;
+								}
+								else if (ThisChar == 0x0e)
+								{
+									//$8e - PET: uppercase charset
+									{
+										AddCycles(CyclesPerChar);
+										CharSet = 0;
+										return true;
+									}
+								}
+								else if (ThisChar == 0x07)
+								{
+									//$87 - PET: bell/chime
+									return true;
+
+								}
+								else if (ThisChar == 0x09)
+								{
+									//$89 - PET: set/clear tab stop
+									return true;
+								}
+								else
+								{
+									return true;
+								}
+							}
+							else
                             {
                                 ThisChar |= 0x80;
 
@@ -1855,15 +1981,11 @@ bool CreatePng()
 
     ImgWidth = 384;
 
-#ifdef AddBlockCount
     ImgHeight = (iNumDirEntries - FirstEntry) > 24 ? ((iNumDirEntries - FirstEntry) * 8) + 72 : 272;
-#elif
-    ImgHeight = NumEntries > 24 ? (NumEntries * 8) + 8 + 72 : 272;
-#endif
 
     Image.resize((size_t)ImgWidth * ImgHeight * 4);
 
-    unsigned int BorderColor = c64palettes[(PaletteIdx * 16) + ColorLtBlue];
+    unsigned int BorderColor = c64palettes[(PaletteIdx * 16) + DefaultBorderColor];
     BkgColor = c64palettes[(PaletteIdx * 16) + ColorBlue];
 
     int R0 = (BorderColor >> 16) & 0xff;
@@ -1977,6 +2099,24 @@ int CalcNumEntries()
 
     return NE;
 }
+
+//----------------------------------------------------------------------------------------------------------------------------------------------------
+
+int CalcNumBlocks()
+{
+	int NumBlocksFree = 0;
+
+	for (size_t i = 1; i <= OutFormatMaxTrack; i++)
+	{
+		if ((OutDiskFormat == DiskFormat::D82 && i != OutFormatDirTrack) || (i != OutFormatBamTrack && i != OutFormatDirTrack))        //Skip dir and BAM track(s)
+		{
+			NumBlocksFree += GetTrackFreeSectors(OutDisk, i);
+		}
+	}
+
+	return NumBlocksFree;
+}
+
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
 bool CreateDirList()
@@ -2122,11 +2262,17 @@ bool CreateDirList()
 				DirEntryBuffer[X--] = DriveFileTypeTable1581[0x06 + (FileType & 0x07)];
 				DirEntryBuffer[X--] = DriveFileTypeTable1581[0x00 + (FileType & 0x07)];
 			}
+			else if (OutDiskFormat == DiskFormat::D82)
+			{
+				DirEntryBuffer[X--] = DriveFileTypeTable8250[0x0a + (FileType & 0x07)];
+				DirEntryBuffer[X--] = DriveFileTypeTable8250[0x05 + (FileType & 0x07)];
+				DirEntryBuffer[X--] = DriveFileTypeTable8250[0x00 + (FileType & 0x07)];
+			}
 			else
 			{
-				DirEntryBuffer[X--] = DriveFileTypeTable[0x0a + (FileType & 0x07)];
-				DirEntryBuffer[X--] = DriveFileTypeTable[0x05 + (FileType & 0x07)];
-				DirEntryBuffer[X--] = DriveFileTypeTable[0x00 + (FileType & 0x07)];
+				DirEntryBuffer[X--] = DriveFileTypeTable1541[0x0a + (FileType & 0x07)];
+				DirEntryBuffer[X--] = DriveFileTypeTable1541[0x05 + (FileType & 0x07)];
+				DirEntryBuffer[X--] = DriveFileTypeTable1541[0x00 + (FileType & 0x07)];
 			}
 
 			if ((FileType & 0x80) == 0x00)
@@ -2222,20 +2368,12 @@ bool CreateDirList()
 		DirEntryBuffer[i] = B;
 	}
 
-	int NumBlocksFree = 0;
-
-	for (size_t i = 1; i < 36; i++)
-	{
-		if (i != OutFormatBamTrack)        //Skip track 18
-		{
-			NumBlocksFree += OutDisk[OutTrack[18] + (i * 4)];
-		}
-	}
+	int NumBlocksFree = CalcNumBlocks();
 
 	DirList[DLOffset++] = 0x01;
 	DirList[DLOffset++] = 0x01;
 	DirList[DLOffset++] = NumBlocksFree % 256;
-	DirList[DLOffset++] = NumBlocksFree / 256;;
+	DirList[DLOffset++] = NumBlocksFree / 256;
 
 	for (Y = 0; Y < 0x1b; Y++)
 	{
@@ -2265,8 +2403,9 @@ bool CreateDirList()
 		Y = 0x01;
 
 	}
-
-	//WriteBinaryFile(OutFileName, DirList);
+#ifdef DEBUG
+	WriteBinaryFile(OutFileName, DirList);
+#endif // DEBUG
 
 	return true;
 }
@@ -2275,7 +2414,6 @@ bool CreateDirList()
 
 void ListDir()
 {
-
 	CreateDirList();
 
 	int iNumDirEntries = CalcNumEntries();
@@ -2291,64 +2429,84 @@ void ListDir()
 	CharX = 0;
 	CharY = 0;
 
-	chrout(0x0d);
-	CreateGifFrame(2);
+	if (GifMode)
+	{
+		string S = "";
+		if (argTargetMachine == "c64")
+		{
+			chrout(0x0d);
+			CreateGifFrame(2);
 
-	//          0123456789012345678901234567890123456789
-	string S = "    **** COMMODORE 64 BASIC V2 ****";
-	DisplayText(S);
-	chrout(0x0d);
-	CycleCount = 0;
+			//          0123456789012345678901234567890123456789
+			S = "    **** COMMODORE 64 BASIC V2 ****";
+			DisplayText(S);
+			chrout(0x0d);
+			CycleCount = 0;
 
-	//   0123456789012345678901234567890123456789
-	S = " 64K RAM SYSTEM  38911 BASIC BYTES FREE";
-	DisplayText(S);
-	chrout(0x0d);
-	CycleCount = 0;
+			//   0123456789012345678901234567890123456789
+			S = " 64K RAM SYSTEM  38911 BASIC BYTES FREE";
+			DisplayText(S);
+			chrout(0x0d);
+			CycleCount = 0;
 
-	//   0123456789012345678901234567890123456789
-	S = "READY.";
-	DisplayText(S);
-	CycleCount = 0;
+		}
+		else
+		{
+			S = "*** COMMODORE BASIC 4.0";
+			DisplayText(S);
+			chrout(0x0d);
+			CycleCount = 0;
 
-	CreateGifFrame(20);
+			S = " 31743 BYTES FREE";
+			DisplayText(S);
+			chrout(0x0d);
+			CycleCount = 0;
+		}
 
-	//   0123456789012345678901234567890123456789
-	S = "LOAD\"$\",8";
-	DisplayText(S);
-	chrout(0x0d);
-	CycleCount = 0;
+		//   0123456789012345678901234567890123456789
+		S = "READY.";
+		DisplayText(S);
+		CycleCount = 0;
 
-	CreateGifFrame(10);
+		CreateGifFrame(20);
 
-	//   0123456789012345678901234567890123456789
-	S = "SEARCHING FOR $";
-	DisplayText(S);
-	CycleCount = 0;
+		//   0123456789012345678901234567890123456789
+		S = "LOAD\"$\",8";
+		DisplayText(S);
+		chrout(0x0d);
+		CycleCount = 0;
 
-	CreateGifFrame(50);
+		CreateGifFrame(10);
 
-	//   0123456789012345678901234567890123456789
-	S = "LOADING";
-	DisplayText(S);
-	CycleCount = 0;
+		//   0123456789012345678901234567890123456789
+		S = "SEARCHING FOR $";
+		DisplayText(S);
+		CycleCount = 0;
 
-	CreateGifFrame(100);
+		CreateGifFrame(50);
 
-	//   0123456789012345678901234567890123456789
-	S = "READY.";
-	DisplayText(S);
-	CycleCount = 0;
+		//   0123456789012345678901234567890123456789
+		S = "LOADING";
+		DisplayText(S);
+		CycleCount = 0;
 
-	CreateGifFrame(10);
+		CreateGifFrame(100);
 
-	//   0123456789012345678901234567890123456789
-	S = "LIST";
-	DisplayText(S);
-	chrout(0x0d);
-	CycleCount = 0;
+		//   0123456789012345678901234567890123456789
+		S = "READY.";
+		DisplayText(S);
+		CycleCount = 0;
 
-	CreateGifFrame(20);
+		CreateGifFrame(10);
+
+		//   0123456789012345678901234567890123456789
+		S = "LIST";
+		DisplayText(S);
+		chrout(0x0d);
+		CycleCount = 0;
+
+		CreateGifFrame(20);
+	}
 
 	size_t Offset = 0x01;
 	unsigned char NextHi = DirList[Offset + 1];
@@ -2417,13 +2575,23 @@ void ListDir()
 		ColRam[Pos] = CurrentColor;
 	}
 
-	for (int i = 0; i < 8; i++)
-	{
-		B = B ^ 0x80;
-		ScrRam[Pos] = B;
+	ScrRam[Pos] = B ^ 0x80;
 
-		CreateGifFrame(33);
+	if (GifMode)
+	{
+		for (int i = 0; i < 8; i++)
+		{
+			B = B ^ 0x80;
+			ScrRam[Pos] = B;
+
+			CreateGifFrame(33);
+		}
 	}
+	
+#ifdef DEBUG
+	WriteBinaryFile(OutFileName + "ScrRam.bin", ScrRam);
+	WriteBinaryFile(OutFileName + "ColRam.bin", ColRam);
+#endif
 
 	return;
 }
@@ -3013,10 +3181,10 @@ void CreateDisk()
         }
 
         // Reserve directory/BAM sectors
-        MarkSectorAsUsed(OutDisk, 40, 0);
-        MarkSectorAsUsed(OutDisk, 40, 1);
-        MarkSectorAsUsed(OutDisk, 40, 2);
-        MarkSectorAsUsed(OutDisk, 40, 3);
+        MarkSectorAsUsed(OutDisk, 40, 0);	//Header
+        MarkSectorAsUsed(OutDisk, 40, 1);	//BAM 1
+        MarkSectorAsUsed(OutDisk, 40, 2);	//BAM 2
+        MarkSectorAsUsed(OutDisk, 40, 3);	//BAM 3
         return;
     }
 
@@ -3086,12 +3254,12 @@ void CreateDisk()
         }
 
         // Reserve BAM and initial directory sectors
-        MarkSectorAsUsed(OutDisk, 38, 0);
-        MarkSectorAsUsed(OutDisk, 38, 3);
-        MarkSectorAsUsed(OutDisk, 38, 6);
-        MarkSectorAsUsed(OutDisk, 38, 9);
-        MarkSectorAsUsed(OutDisk, 39, 0);
-        MarkSectorAsUsed(OutDisk, 39, 1);
+        MarkSectorAsUsed(OutDisk, 38, 0);	//BAM 1
+        MarkSectorAsUsed(OutDisk, 38, 3);	//BAM 2
+        MarkSectorAsUsed(OutDisk, 38, 6);	//BAM 3
+        MarkSectorAsUsed(OutDisk, 38, 9);	//BAM 4
+        MarkSectorAsUsed(OutDisk, 39, 0);	//Header
+        //MarkSectorAsUsed(OutDisk, 39, 1);
         return;
     }
 
@@ -3285,7 +3453,7 @@ void CorrectFilePathSeparators()
 //  IMPORT FROM D64
 //----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-bool ImportFromD64()
+bool ImportFromDiskImage()
 {
     vector <unsigned char> InDisk;
 
@@ -5490,8 +5658,8 @@ void ShowInfo()
 
     cout << "Usage:\n";
     cout << "------\n";
-    cout << "dart input -o [output.d64/output.d81/output.d82/output.png/output.gif] -m [target machine] -n [\"disk name\"]\n";
-    cout << "           -i [\"disk id\"] -s [skipped entries] -t [default entry type] -f [first imported entry] -l [last imported entry]\n\n";
+    cout << "dart input -o [output.d64/d81/d82/png/gif] -m [target machine] -n [\"disk name\"] -i [\"disk id\"]\n";
+    cout << "           -s [skipped entries] -t [default entry type] -f [first imported entry] -l [last imported entry]\n\n";
 
     cout << "input - the file from which the directory art will be imported. See accepted file types below.\n\n";
 
@@ -5501,7 +5669,7 @@ void ShowInfo()
     cout << "       file. If the output file is a PNG or GIF then DART will create a PNG \"screenshot\" of the directory listing or\n";
     cout << "       an animated GIF instead of a disk image file. If there are less than 23 entries then the ouput PNG's size will be\n";
     cout << "       384 x 272 pixels (same as a VICE screenshot). If there are at least 23 entries then the height will be\n";
-    cout << "       ((n + 4) * 8) + 72 pixels. The -s option will be ignored if the output is a PNG of GIF (you can't append entries\n";
+    cout << "       ((n + 4) * 8) + 72 pixels. The -s option will be ignored if the output is a PNG or GIF (you can't append entries\n";
 	cout << "       to an existing PNG or GIF).\n\n";
 
 	cout << "-m [target machine] - determines the target machine, and consequently, the maximum number of directory entries. The\n";
@@ -5685,15 +5853,21 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "LMDF";
+		string FN = "tiki_nui_GP";
 		
-		InFileName = "c:/darttest/Bugs/" + FN + ".d81";
-        OutFileName = "c:/darttest/Bugs/" + FN + "d81.png";
+		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
+        OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
         //argSkippedEntries = "8";
         //argFirstImportedEntry = "16";
         //argEntryType = "del";
         //argPalette = "18";
-    #else
+		argTargetMachine = "pet32";
+		if (!SetMaxNumDirEntries())
+		{
+			cerr << "***ABORT***\tUnrecognized target machine type: " << argTargetMachine << "\n";
+			return EXIT_FAILURE;
+		}
+	#else
         cout << "Usage: dart input [options]\n";
         cout << "options:    -o <output.d64> or <output.d81> or <output.d82> or <output.png> or <output.gif>\n";
 		cout << "            -m <target machine>\n";
@@ -6123,24 +6297,12 @@ int main(int argc, char* argv[])
 
     Msg += "Default DirArt entry type: " + argEntryType + "\n";
 
-    if (InputType == "d64")
+    if (InputType == "d64" || InputType == "d81" || InputType == "d82")
     {
-        cout <<"Importing DirArt from D64...\n" << Msg;
-        if (!ImportFromD64())               //Import from another D64
+		cout <<"Importing DirArt from D" << InputType.substr(1, 2) << " disk image file...\n" << Msg;
+        if (!ImportFromDiskImage())          //Import from a disk image (D64, D81, D82)
             return EXIT_FAILURE;
     }
-	else if (InputType == "d81")
-	{
-		cout << "Importing DirArt from D81...\n" << Msg;
-		if (!ImportFromD64())               //Import from another D64
-			return EXIT_FAILURE;
-	}
-	else if (InputType == "d82")
-	{
-		cout << "Importing DirArt from D82...\n" << Msg;
-		if (!ImportFromD64())               //Import from another D64
-			return EXIT_FAILURE;
-	}
 	else if (InputType == "txt")
     {
         cout << "Importing DirArt from text file...\n" << Msg;
