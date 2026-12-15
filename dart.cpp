@@ -255,6 +255,8 @@ unsigned char DriveFileTypeTable1541[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45
 unsigned char DriveFileTypeTable8250[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45,0x45,0x52,0x53,0x45,0x4c,0x51,0x47,0x52,0x4c,0x00,0x3f,0x7f };
 unsigned char DriveFileTypeTable1581[(6 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x43,0x45,0x45,0x52,0x53,0x45,0x42,0x4c,0x51,0x47,0x52,0x4c,0x4d,0x00,0x3f,0xff };
 
+unsigned char PETTabStop[40]{};
+
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
 size_t GetSectorsPerTrack(DiskFormat DF, size_t T)
@@ -1341,6 +1343,17 @@ bool chrout(unsigned char ThisChar)
         //UNSHIFTED
         //---------------------------------------------
 
+		if (argTargetMachine != "c64")
+		{
+			if (ThisChar == 0x1b)
+			{
+				NumInserts = 0;
+				InvertedText = false;
+				KernalQuote = false;
+				return true;
+			}
+		}
+
         if (ThisChar == 0x0d)
         {       
 			OutputCR();
@@ -1465,11 +1478,6 @@ bool chrout(unsigned char ThisChar)
                             }
 
 							NextLine();
-                            //if (ScreenY < 24)
-                            //{
-                            //    ScreenY++;
-                            //}
-
                             return true;
                         }
                         else if (ThisChar == 0x0e)
@@ -1479,23 +1487,23 @@ bool chrout(unsigned char ThisChar)
                             CharSet = 1;					//CHROUT writes $d018 unconditionally, without checking whether charset switch is enabled
                             return true;
                         }
-                        else if (ThisChar == 0x08)
+						else if (argTargetMachine == "c64")
                         {
-							AddCycles(CyclesPerChar);
-							//Upper/lower case flag OFF
-                            CharSetSwitchEnabled = false;
-                            return true;
-                        }
-                        else if (ThisChar == 0x09)
-                        {
-							AddCycles(CyclesPerChar);
-							//Upper/lower case flag ON
-                            CharSetSwitchEnabled = true;
-                            return true;
-                        }
-                        else
-                        {
-                            if (ThisChar == 0x05)
+							if (ThisChar == 0x08)
+							{
+								AddCycles(CyclesPerChar);
+								//Upper/lower case flag OFF
+								CharSetSwitchEnabled = false;
+								return true;
+							}
+							else if (ThisChar == 0x09)
+							{
+								AddCycles(CyclesPerChar);
+								//Upper/lower case flag ON
+								CharSetSwitchEnabled = true;
+								return true;
+							}
+							else if (ThisChar == 0x05)
                             {
 								AddCycles(CyclesPerChar);
 								CurrentColor = ColorWhite;
@@ -1523,6 +1531,55 @@ bool chrout(unsigned char ThisChar)
                             //0x90,0x05,0x1c,0x9f,0x9c,0x1e,0x1f,0x9e
                             //0x81,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b
                         }
+						else if (argTargetMachine !="c64")		//10; 07; 09
+						{
+							if (ThisChar == 0x10)
+							{
+								//erase to end of line (does not appear to update cursor column or line, does not delete very last char)
+								int LastX = 39;
+								if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+								{
+									LastX = 79;
+								}
+								for (size_t i = CharX; i < LastX; i++)
+								{
+									ScrRam[(size_t)(CharY * 80) + i] = 0x20;
+								}
+								AddCycles(185 + (LastX - CharX) * 14);
+								return true;
+							}
+							else if (ThisChar == 0x07)
+							{
+								//bell/chime
+								AddCycles(147800);
+								return true;
+							}
+							else if (ThisChar == 0x09)
+							{
+								//TODO: next tab stop							
+								int NextX = CharX + 1;
+								int LastX = 39;
+								if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+								{
+									LastX = 79;
+								}
+								if (CharX == LastX)
+								{
+									AddCycles(210);	//End of line, no more tab stops
+								}
+								else
+								{
+									int NumC = 246;
+									while (NextX <= LastX && PETTabStop[NextX++] != 0)
+									{
+										ScreenX++;
+										NumC += 52;
+									}
+									AddCycles(NumC);
+								}
+								return true;
+							}
+						}
                     }
                 }
             }
@@ -2520,6 +2577,11 @@ void ListDir()
 
 		string BlockCnt = to_string(NumBlocks) + " ";
 
+		if (argTargetMachine != "c64")
+		{
+			//PET machines push the dir listing 1 char to the right
+			chrout(0x20);
+		}
 		if (NumBlocks == 0)
 		{
 			AddCycles(CyclesPerBlockCnt0 - CyclesPerChar);			//Numblocks = 0 -> takes 884 cycles: 358 cycles per char, so we need to add 526 cycles here
@@ -5853,7 +5915,7 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "tiki_nui_GP";
+		string FN = "The_Violators-CD_s1";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
