@@ -22,6 +22,7 @@ int CyclesPerClr = 40000;
 int CyclesPerScroll = 34000;
 int CyclesPerBlockCnt0 = 884;
 int CyclesPerBlockCnt = 8900;
+int CyclesPerFrame = 19656;
 
 const int StdDiskSize = (664 + 19) * 256;
 const int ExtDiskSize = StdDiskSize + (85 * 256);
@@ -127,9 +128,9 @@ string C64PaletteNames[23] {
 "22 (VICE 3.8 Internal)"
 };
 
-const int NumBasicTokens = 76;
-
-string BasicTokenNames[76]{
+const int NumBasic2Tokens = 76;
+const int NumBasic4Tokens = 91;
+string BasicTokenNames[91]{
 	"END",   "FOR",   "NEXT",  "DATA",  "INPUT#", "INPUT", "DIM",    "READ",
 	"LET",   "GOTO",  "RUN",   "IF",    "RESTORE","GOSUB", "RETURN", "REM",
 	"STOP",  "ON",    "WAIT",  "LOAD",  "SAVE",   "VERIFY","DEF",    "POKE",
@@ -139,7 +140,9 @@ string BasicTokenNames[76]{
 	"OR",    ">",     "=",     "<",     "SGN",    "INT",   "ABS",    "USR",
 	"FRE",   "POS",   "SQR",   "RND",   "LOG",    "EXP",   "COS",    "SIN",
 	"TAN",   "ATN",   "PEEK",  "LEN",   "STR$",   "VAL",   "ASC",    "CHR$",
-	"LEFT$", "RIGHT$","MID$",  "GO"
+	"LEFT$", "RIGHT$","MID$",  "GO",	"CONCAT", "DOPEN", "DCLOSE", "RECORD",
+	"HEADER","COLLECT","BACKUP","COPY", "APPEND", "DSAVE", "DLOAD",  "CATALOG",
+	"RENAME", "SCRATCH","DIRECTORY"
 };
 
 unsigned int BkgColor = DefaultBkgColor;  // ColorBlue;       //dark blue
@@ -255,7 +258,7 @@ unsigned char DriveFileTypeTable1541[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45
 unsigned char DriveFileTypeTable8250[(5 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x45,0x45,0x52,0x53,0x45,0x4c,0x51,0x47,0x52,0x4c,0x00,0x3f,0x7f };
 unsigned char DriveFileTypeTable1581[(6 * 3) + 3]{ 0x44,0x53,0x50,0x55,0x52,0x43,0x45,0x45,0x52,0x53,0x45,0x42,0x4c,0x51,0x47,0x52,0x4c,0x4d,0x00,0x3f,0xff };
 
-unsigned char PETTabStop[40]{};
+bool PETTabStop[40]{};
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -441,7 +444,7 @@ void SetDiskNameAndId(const string& Name, const string& ID)
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
-bool SetMaxNumDirEntries()
+bool ConfigureHost()
 {
 	for (size_t i = 0; i < argTargetMachine.length(); i++)
 	{
@@ -458,6 +461,7 @@ bool SetMaxNumDirEntries()
 		DefaultBorderColor = ColorBlack;
 		DefaultBkgColor = ColorBlack;
 		DefaultColor = ColorGreen;
+		CyclesPerFrame = 20032;
 	}
 	else if (argTargetMachine == "pet16")
 	{
@@ -465,6 +469,7 @@ bool SetMaxNumDirEntries()
 		DefaultBorderColor = ColorBlack;
 		DefaultBkgColor = ColorBlack;
 		DefaultColor = ColorGreen;
+		CyclesPerFrame = 20032;
 	}
 	else if (argTargetMachine == "pet32")
 	{
@@ -472,6 +477,7 @@ bool SetMaxNumDirEntries()
 		DefaultBorderColor = ColorBlack;
 		DefaultBkgColor = ColorBlack;
 		DefaultColor = ColorGreen;
+		CyclesPerFrame = 20032;
 	}
 	else
 	{
@@ -972,10 +978,10 @@ void AddCycles(int Cycles)
 {
 	CycleCount += Cycles;
 	
-	while (CycleCount >= 19656)
+	while (CycleCount >= CyclesPerFrame)
 	{
 		CreateGifFrame(2);
-		CycleCount -= 19656;
+		CycleCount -= CyclesPerFrame;
 	}
 }
 
@@ -1336,7 +1342,9 @@ void OutputCR()
 
 bool chrout(unsigned char ThisChar)
 {
-    //Direct implementation of the KERNAL CHROUT routine
+	unsigned char OrigChar = ThisChar;
+	
+	//Direct implementation of the KERNAL CHROUT routine
     if (ThisChar < 0x80)
     {
         //---------------------------------------------
@@ -1531,7 +1539,7 @@ bool chrout(unsigned char ThisChar)
                             //0x90,0x05,0x1c,0x9f,0x9c,0x1e,0x1f,0x9e
                             //0x81,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b
                         }
-						else if (argTargetMachine !="c64")		//10; 07; 09
+						else if (argTargetMachine !="c64")		//PET-specific control codes (only 40-column BASIC 4 codes)
 						{
 							if (ThisChar == 0x10)
 							{
@@ -1570,7 +1578,7 @@ bool chrout(unsigned char ThisChar)
 								else
 								{
 									int NumC = 246;
-									while (NextX <= LastX && PETTabStop[NextX++] != 0)
+									while (NextX <= LastX && PETTabStop[NextX++])
 									{
 										ScreenX++;
 										NumC += 52;
@@ -1595,6 +1603,11 @@ bool chrout(unsigned char ThisChar)
         }
         else
         {
+			if (ThisChar == 0x22)
+			{
+				QuotedText = !QuotedText;
+			}
+
 			if (argTargetMachine != "c64")
 			{
 				ThisChar &= 0x3f;
@@ -1610,11 +1623,6 @@ bool chrout(unsigned char ThisChar)
 					ThisChar &= 0xdf;
 				}
 			}
-
-            if (ThisChar == 0x22)
-            {
-                QuotedText = !QuotedText;
-            }
 
            //OUTPUT TO SCREEN
             if (InvertedText)
@@ -1803,6 +1811,11 @@ bool chrout(unsigned char ThisChar)
 								if (ThisChar == 0x16)
 								{
 									//$96 - PET: erase to left (excluding CharX)
+									for (size_t i = 0; i < CharX; i++)
+									{
+										ScrRam[(size_t)(CharY * 80) + i] = 0x20;
+									}
+									AddCycles(185 + CharX * 14);
 									return true;
 								}
 								else if (ThisChar == 0x0e)
@@ -1817,12 +1830,14 @@ bool chrout(unsigned char ThisChar)
 								else if (ThisChar == 0x07)
 								{
 									//$87 - PET: bell/chime
+									AddCycles(147800);
 									return true;
-
 								}
 								else if (ThisChar == 0x09)
 								{
 									//$89 - PET: set/clear tab stop
+									PETTabStop[(size_t)CharX] = !PETTabStop[(size_t)CharX];
+
 									return true;
 								}
 								else
@@ -1896,8 +1911,7 @@ bool chrout(unsigned char ThisChar)
                     }
 
                     OutputToScreen(ThisChar);
-                    return true;
-
+					return true;
                 }
             }        
         }
@@ -1924,7 +1938,7 @@ bool chrout(unsigned char ThisChar)
 	{	//Unquoted text, char code > 0x7f - can only happen in header, interpreted as BASIC token and must be converted to BASIC command , except 0xff (pi) and 0xcc (syntax error)
 		if (ThisChar == 0xff)
 		{
-			ThisChar = 0x5e | 0x80;		//inverse Pi
+			ThisChar = 0x5e | 0x80;		//inverted Pi
 			OutputToScreen(ThisChar);
 			return true;
 		}
@@ -1932,24 +1946,27 @@ bool chrout(unsigned char ThisChar)
 		{
 			unsigned char TokenIndex = ThisChar - 0x80;
 
-			while (TokenIndex >= NumBasicTokens)
+			if (argTargetMachine == "c64")
 			{
-				if (TokenIndex == NumBasicTokens)
+				while (TokenIndex >= NumBasic2Tokens)
 				{
-					//0x00 value in the end of the BASIC command table
-					
-					OutputCR();
-					string S = "?SYNTAX  ERROR";
-					for (size_t i = 0; i < S.size(); i++)
+					if (TokenIndex == NumBasic2Tokens)
 					{
-						unsigned char B = S[i];
-						chrout(B);
+						//0x00 value in the end of the BASIC command table
+
+						OutputCR();
+						string S = "?SYNTAX  ERROR";
+						for (size_t i = 0; i < S.size(); i++)
+						{
+							unsigned char B = S[i];
+							chrout(B);
+						}
+						return false;
 					}
-					return false;
-				}
-				else
-				{
-					TokenIndex -= NumBasicTokens;
+					else
+					{
+						TokenIndex -= NumBasic2Tokens;
+					}
 				}
 			}
 
@@ -2601,7 +2618,8 @@ void ListDir()
 		while (DirList[Offset + Y] != 0)
 		{
 			unsigned char B = DirList[Offset + Y++];
-
+			//int intB = (int)B;
+			//cout << intB;
 			if (!chrout(B))
 			{
 				ListError = true;
@@ -5915,7 +5933,7 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "The_Violators-CD_s1";
+		string FN = "tiki_nui_GP";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
@@ -5924,7 +5942,7 @@ int main(int argc, char* argv[])
         //argEntryType = "del";
         //argPalette = "18";
 		argTargetMachine = "pet32";
-		if (!SetMaxNumDirEntries())
+		if (!ConfigureHost())
 		{
 			cerr << "***ABORT***\tUnrecognized target machine type: " << argTargetMachine << "\n";
 			return EXIT_FAILURE;
@@ -5943,7 +5961,6 @@ int main(int argc, char* argv[])
         cout << "Help:  dart -h\n";
         return EXIT_SUCCESS;
     #endif
-
     }
 
     vector <string> args;
@@ -5980,7 +5997,7 @@ int main(int argc, char* argv[])
 			{
 				argTargetMachine = args[++i];
 
-				if (!SetMaxNumDirEntries())
+				if (!ConfigureHost())
 				{
 					cerr << "***ABORT***\tUnrecognized target machine type: " << argTargetMachine << "\n";
 					return EXIT_FAILURE;
