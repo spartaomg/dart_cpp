@@ -23,6 +23,7 @@ int CyclesPerScroll = 34000;
 int CyclesPerBlockCnt0 = 884;
 int CyclesPerBlockCnt = 8900;
 int CyclesPerFrame = 19656;
+int CyclesPerReverseMode = 409;
 
 const int StdDiskSize = (664 + 19) * 256;
 const int ExtDiskSize = StdDiskSize + (85 * 256);
@@ -1345,6 +1346,7 @@ bool PETchrout(unsigned char ThisChar)
 			NumInserts = 0;
 			ReverseMode = false;
 			KernalQuote = false;
+			AddCycles(150);
 			return true;
 		}
 
@@ -1372,7 +1374,6 @@ bool PETchrout(unsigned char ThisChar)
 							NumInserts--;
 						}
 
-						//OUTPUT TO SCREEN
 						OutputToScreen(ThisChar);
 						return true;
 					}
@@ -1382,12 +1383,14 @@ bool PETchrout(unsigned char ThisChar)
 						if (ThisChar == 0x12)
 						{
 							ReverseMode = true;
+							AddCycles(170);
 							return true;
 						}
 						else if (ThisChar == 0x13)
 						{
-							AddCycles(CyclesPerChar);
 							//Home
+							AddCycles(CyclesPerChar);
+
 							int i = ScreenY;
 							while (i > 0)
 							{
@@ -1412,7 +1415,7 @@ bool PETchrout(unsigned char ThisChar)
 								}
 								i--;
 							}
-							//CharY -= ScreenY;
+
 							CharX = 0;
 							ScreenX = 0;
 							ScreenY = 0;
@@ -1420,8 +1423,9 @@ bool PETchrout(unsigned char ThisChar)
 						}
 						else if (ThisChar == 0x1d)
 						{
-							AddCycles(CyclesPerChar);
 							//Crsr Right
+							AddCycles(CyclesPerChar);
+
 							CharX++;
 							if (CharX == 40)
 							{
@@ -1447,8 +1451,9 @@ bool PETchrout(unsigned char ThisChar)
 						}
 						else if (ThisChar == 0x11)
 						{
-							AddCycles(CyclesPerChar);
 							//Crsr down -> check if this is a double line, if yes step to next half otherwise step to next line          
+							AddCycles(CyclesPerChar);
+
 							CharX += 40;
 
 							if (CharX >= 80)        //First half line
@@ -1476,13 +1481,13 @@ bool PETchrout(unsigned char ThisChar)
 						}
 						else if (ThisChar == 0x10)
 						{
-							//erase to end of line (does not appear to update cursor column or line, does not delete very last char)
+							//erase to end of the logical line (does not appear to update cursor column or line)
 							int LastX = 39;
 							if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
 							{
 								LastX = 79;
 							}
-							for (size_t i = CharX; i < LastX; i++)
+							for (size_t i = CharX; i <= LastX; i++)
 							{
 								ScrRam[(size_t)(CharY * 80) + i] = 0x20;
 							}
@@ -1491,6 +1496,7 @@ bool PETchrout(unsigned char ThisChar)
 						}
 						else if (ThisChar == 0x0e)
 						{
+							//lowercase charset
 							AddCycles(CyclesPerChar);
 							CharSet = 1;					//CHROUT changes charset unconditionally, without checking whether charset switch is enabled
 							return true;
@@ -1503,24 +1509,22 @@ bool PETchrout(unsigned char ThisChar)
 						}
 						else if (ThisChar == 0x09)
 						{
-							int NextX = CharX + 1;
-							int LastX = 39;
-							if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+							//move cursor to next tab stop
+							if ((CharX % 40) == 39)
 							{
-								LastX = 79;
-							}
-							if (CharX == LastX)
-							{
-								AddCycles(210);	//End of line, no more tab stops
+								AddCycles(210);	//end of line, no more tab stops
 							}
 							else
-							{
+							{						
 								int NumC = 246;
-								while (NextX <= LastX && PETTabStop[NextX++])
+								do
 								{
+									CharX++;
 									ScreenX++;
 									NumC += 52;
-								}
+
+								} while (!PETTabStop[CharX % 40] && CharX % 40 != 39);
+
 								AddCycles(NumC);
 							}
 							return true;
@@ -1543,12 +1547,11 @@ bool PETchrout(unsigned char ThisChar)
 			//$20 <= ThisChar <= $7f
 			if (ThisChar == 0x22)
 			{
-				BasicQuote = !BasicQuote;	//This is done with the original value after output to the screen
+				BasicQuote = !BasicQuote;	//This is done with the ORIGINAL ThisChar, after output to the screen
 			}
 
 			ThisChar &= 0x3f;
 
-			//OUTPUT TO SCREEN
 			if (ReverseMode)
 			{
 				ThisChar |= 0x80;
@@ -1557,7 +1560,7 @@ bool PETchrout(unsigned char ThisChar)
 			{
 				NumInserts--;
 			}
-			OutputToScreen(ThisChar);
+			OutputToScreen(ThisChar);		//KernalQuote gets reversed if the MANIPULATED ThisChar == 0x22
 			return true;
 		}
 	}
@@ -1574,6 +1577,7 @@ bool PETchrout(unsigned char ThisChar)
 			NumInserts = 0;
 			ReverseMode = false;
 			KernalQuote = false;
+			AddCycles(150);
 			return true;
 		}
 
@@ -1611,7 +1615,6 @@ bool PETchrout(unsigned char ThisChar)
 								NumInserts--;
 							}
 
-							//OUTPUT TO SCREEN
 							OutputToScreen(ThisChar);
 							return true;
 						}
@@ -1619,8 +1622,9 @@ bool PETchrout(unsigned char ThisChar)
 						{
 							if (ThisChar == 0x11)
 							{
-								AddCycles(CyclesPerChar);
 								//0x91 - cursor UP
+								AddCycles(CyclesPerChar);
+
 								if (CharX >= 40)        //Bug fix based on the dir art of Desp-AI-r.d64
 								{
 									CharX -= 40;
@@ -1643,12 +1647,13 @@ bool PETchrout(unsigned char ThisChar)
 							{
 								//0x92
 								ReverseMode = false;
+								AddCycles(170);
 								return true;
 							}
 							else if (ThisChar == 0x1d)
 							{
-								AddCycles(CyclesPerChar);
 								//0x9d - cursor left
+								AddCycles(CyclesPerChar);
 
 								if (ScreenX == 0 && ScreenY == 0)
 								{
@@ -1690,8 +1695,9 @@ bool PETchrout(unsigned char ThisChar)
 							}
 							else if (ThisChar == 0x13)
 							{
-								AddCycles(CyclesPerClr);
 								//0x93 - clear screen
+								AddCycles(CyclesPerClr);
+
 								int i = ScreenY;
 								while (i > 0)
 								{
@@ -1716,7 +1722,7 @@ bool PETchrout(unsigned char ThisChar)
 									}
 									i--;
 								}
-								//CharY -= ScreenY;
+
 								CharX = 0;
 								ScreenX = 0;
 								ScreenY = 0;
@@ -1729,7 +1735,7 @@ bool PETchrout(unsigned char ThisChar)
 							}
 							else if (ThisChar == 0x16)
 							{
-								//$96 - PET: erase to left (excluding CharX)
+								//$96 - erase to left (excluding CharX)
 								for (size_t i = 0; i < CharX; i++)
 								{
 									ScrRam[(size_t)(CharY * 80) + i] = 0x20;
@@ -1739,24 +1745,22 @@ bool PETchrout(unsigned char ThisChar)
 							}
 							else if (ThisChar == 0x0e)
 							{
-								//$8e - PET: uppercase charset
-								{
-									AddCycles(CyclesPerChar);
-									CharSet = 0;
-									return true;
-								}
+								//$8e - uppercase charset
+								CharSet = 0;
+								AddCycles(CyclesPerChar);
+								return true;
 							}
 							else if (ThisChar == 0x07)
 							{
-								//$87 - PET: bell/chime
+								//$87 - bell/chime
 								AddCycles(147800);
 								return true;
 							}
 							else if (ThisChar == 0x09)
 							{
-								//$89 - PET: set/clear tab stop
-								PETTabStop[(size_t)CharX] = !PETTabStop[(size_t)CharX];
-
+								//$89 - set/clear tab stop
+								PETTabStop[(size_t)(CharX % 40)] = !PETTabStop[(size_t)(CharX % 40)];
+								AddCycles(265);
 								return true;
 							}
 							else
@@ -1863,7 +1867,8 @@ bool chrout(unsigned char ThisChar)
                         if (ThisChar == 0x12)
                         {
                             ReverseMode = true;
-                            return true;
+							AddCycles(CyclesPerReverseMode);
+							return true;
                         }
                         else if (ThisChar == 0x13)
                         {                       
@@ -1893,8 +1898,8 @@ bool chrout(unsigned char ThisChar)
                                 }
                                 i--;
                             }
-                            //CharY -= ScreenY;
-                            CharX = 0;
+
+							CharX = 0;
                             ScreenX = 0;
                             ScreenY = 0;
                             return true;
@@ -1928,9 +1933,10 @@ bool chrout(unsigned char ThisChar)
                         }
                         else if (ThisChar == 0x11)
                         {
-							AddCycles(CyclesPerChar);
 							//Crsr down -> check if this is a double line, if yes step to next half otherwise step to next line          
-                            CharX += 40;
+							AddCycles(CyclesPerChar);
+
+							CharX += 40;
 
                             if (CharX >= 80)        //First half line
                             {
@@ -1964,15 +1970,17 @@ bool chrout(unsigned char ThisChar)
                         }
 						else if (ThisChar == 0x08)
 						{
-							AddCycles(CyclesPerChar);
 							//Upper/lower case flag OFF
+							AddCycles(CyclesPerChar);
+
 							CharSetSwitchEnabled = false;
 							return true;
 						}
 						else if (ThisChar == 0x09)
 						{
-							AddCycles(CyclesPerChar);
 							//Upper/lower case flag ON
+							AddCycles(CyclesPerChar);
+
 							CharSetSwitchEnabled = true;
 							return true;
 						}
@@ -2011,8 +2019,8 @@ bool chrout(unsigned char ThisChar)
                 //NumInserts > 0
                 ThisChar |= 0x80;
                 NumInserts--;
-                //OUTPUT TO SCREEN
-                OutputToScreen(ThisChar);
+
+				OutputToScreen(ThisChar);
                 return true;
             }
         }
@@ -2032,7 +2040,6 @@ bool chrout(unsigned char ThisChar)
 				ThisChar &= 0xdf;
 			}
 
-           //OUTPUT TO SCREEN
             if (ReverseMode)
             {
                 ThisChar |= 0x80;
@@ -2041,7 +2048,7 @@ bool chrout(unsigned char ThisChar)
             {
                 NumInserts--;
             }
-            OutputToScreen(ThisChar);			//KernalQuote is reversed if the MANIPULATED ThisChar = 0x22
+            OutputToScreen(ThisChar);			//KernalQuote is reversed if the MANIPULATED ThisChar == 0x22
             return true;
         }
     }
@@ -2087,7 +2094,6 @@ bool chrout(unsigned char ThisChar)
                                 NumInserts--;
                             }
 
-                            //OUTPUT TO SCREEN
                             OutputToScreen(ThisChar);
                             return true;
                         }
@@ -2095,9 +2101,10 @@ bool chrout(unsigned char ThisChar)
                         {
                             if (ThisChar == 0x11)
                             {
-								AddCycles(CyclesPerChar);
 								//0x91 - cursor UP
-                                if (CharX >= 40)        //Bug fix based on the dir art of Desp-AI-r.d64
+								AddCycles(CyclesPerChar);
+
+								if (CharX >= 40)        //Bug fix based on the dir art of Desp-AI-r.d64
                                 {
                                     CharX -= 40;
                                 }
@@ -2119,12 +2126,13 @@ bool chrout(unsigned char ThisChar)
                             {
                                 //0x92
                                 ReverseMode = false;
-                                return true;
+								AddCycles(CyclesPerReverseMode);
+								return true;
                             }
                             else if (ThisChar == 0x1d)
                             {
-								AddCycles(CyclesPerChar);
 								//0x9d - cursor left
+								AddCycles(CyclesPerChar);
                                 
 								if (ScreenX == 0 && ScreenY == 0)
 								{
@@ -2166,8 +2174,9 @@ bool chrout(unsigned char ThisChar)
                             }
                             else if (ThisChar == 0x13)
                             {
-								AddCycles(CyclesPerClr);
 								//0x93 - clear screen
+
+								AddCycles(CyclesPerClr);
                                 int i = ScreenY;
                                 while (i > 0)
                                 {
@@ -2192,8 +2201,8 @@ bool chrout(unsigned char ThisChar)
                                     }
                                     i--;
                                 }
-                                //CharY -= ScreenY;
-                                CharX = 0;
+
+								CharX = 0;
                                 ScreenX = 0;
                                 ScreenY = 0;
                                 for (size_t i = 0; i < ScrRam.size(); i++)
@@ -2260,7 +2269,6 @@ bool chrout(unsigned char ThisChar)
                 }
                 else
                 {
-                    //SET UP SCREEN PRINT - $E691
                     ThisChar |= 0xc0;
 
                     if (NumInserts > 0)
@@ -2275,7 +2283,6 @@ bool chrout(unsigned char ThisChar)
         }
         else
         {
-            //SET UP SCREEN PRINT - $E691
             ThisChar |= 0x40;
 
             if (ReverseMode)
