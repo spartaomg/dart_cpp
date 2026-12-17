@@ -212,11 +212,11 @@ int MaxNumDirEntries = MaxNumDirEntriesC64;
 
 unsigned char CurrentColor = DefaultColor;      //We start with light blue
 
-bool QuotedText = false;
+bool BasicQuote = false;
 bool KernalQuote = false;
 
 //bool HeaderText = true;
-bool InvertedText = false;
+bool ReverseMode = false;
 int CharSet = 0;                        //Upper case = 0, lower case = 1
 
 int NumExtraSpaces = 0;
@@ -1304,17 +1304,9 @@ void OutputCR()
 {
     NumInserts = 0;
     KernalQuote = false;
-    InvertedText = false;
+    ReverseMode = false;
 
 	AddCycles(434);
-
-	//CreateGifFrame(2);	//Create gif frame before moving cursor to the next screen line
-
-	//if (ScrRam[(size_t)CharY * 80 + CharX] == 0x20 || ScrRam[(size_t)CharY * 80 + CharX] == 0x00 || ColRam[(size_t)CharY * 80 + CharX] == 0xff || ColRam[(size_t)CharY * 80 + CharX] == 0x06)
-	//{
-	//	ScrRam[(size_t)CharY * 80 + CharX] = 0x5e;
-	//	ColRam[(size_t)CharY * 80 + CharX] = 0x56;
-	//}
 
 	if (CharX < 40 && ScrRam[(size_t)CharY * 80 + 40] != 0x00)
 	{
@@ -1340,27 +1332,503 @@ void OutputCR()
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
+bool PETchrout(unsigned char ThisChar)
+{
+	if (ThisChar < 0x80)
+	{
+		//---------------------------------------------
+		//UNSHIFTED
+		//---------------------------------------------
+
+		if (ThisChar == 0x1b)
+		{
+			NumInserts = 0;
+			ReverseMode = false;
+			KernalQuote = false;
+			return true;
+		}
+
+		if (ThisChar == 0x0d)
+		{
+			OutputCR();
+			return true;
+		}
+		else if (ThisChar < 0x20)
+		{
+			if (NumInserts == 0)
+			{
+				if (ThisChar == 0x14)
+				{
+					OutputDel();
+					return true;
+				}
+				else
+				{
+					if (KernalQuote)
+					{
+						ThisChar |= 0x80;
+						if (NumInserts > 0)
+						{
+							NumInserts--;
+						}
+
+						//OUTPUT TO SCREEN
+						OutputToScreen(ThisChar);
+						return true;
+					}
+					else
+					{
+						//Not quoted text
+						if (ThisChar == 0x12)
+						{
+							ReverseMode = true;
+							return true;
+						}
+						else if (ThisChar == 0x13)
+						{
+							AddCycles(CyclesPerChar);
+							//Home
+							int i = ScreenY;
+							while (i > 0)
+							{
+								if (CharX >= 40)
+								{
+									if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+									{
+										CharX = 0;
+									}
+									else
+									{
+										CharY--;
+									}
+								}
+								else
+								{
+									CharY--;
+									if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+									{
+										CharX = 40;
+									}
+								}
+								i--;
+							}
+							//CharY -= ScreenY;
+							CharX = 0;
+							ScreenX = 0;
+							ScreenY = 0;
+							return true;
+						}
+						else if (ThisChar == 0x1d)
+						{
+							AddCycles(CyclesPerChar);
+							//Crsr Right
+							CharX++;
+							if (CharX == 40)
+							{
+								if (ScrRam[(size_t)(CharY * 80) + CharX] == 0x00)
+								{
+									CharX = 0;
+									CharY++;
+								}
+							}
+							else if (CharX == 80)
+							{
+								CharX = 0;
+								CharY++;
+							}
+
+							ScreenX++;
+							if (ScreenX == 40)
+							{
+								ScreenX = 0;
+								NextLine();
+							}
+							return true;
+						}
+						else if (ThisChar == 0x11)
+						{
+							AddCycles(CyclesPerChar);
+							//Crsr down -> check if this is a double line, if yes step to next half otherwise step to next line          
+							CharX += 40;
+
+							if (CharX >= 80)        //First half line
+							{
+								CharX -= 80;
+								CharY++;
+							}
+							else
+							{
+								if (ScrRam[(size_t)(CharY * 80) + 40] == 0x00)  //Second half line - check if empty and step to next first half line if it is empty
+								{
+									CharX -= 40;
+									CharY++;
+								}
+							}
+
+							if (ColRam[CharY * 80] == 0xff)
+							{
+								ScrRam[CharY * 80] = 0x20;
+								ColRam[CharY * 80] = CurrentColor;
+							}
+
+							NextLine();
+							return true;
+						}
+						else if (ThisChar == 0x10)
+						{
+							//erase to end of line (does not appear to update cursor column or line, does not delete very last char)
+							int LastX = 39;
+							if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+							{
+								LastX = 79;
+							}
+							for (size_t i = CharX; i < LastX; i++)
+							{
+								ScrRam[(size_t)(CharY * 80) + i] = 0x20;
+							}
+							AddCycles(185 + (LastX - CharX) * 14);
+							return true;
+						}
+						else if (ThisChar == 0x0e)
+						{
+							AddCycles(CyclesPerChar);
+							CharSet = 1;					//CHROUT changes charset unconditionally, without checking whether charset switch is enabled
+							return true;
+						}
+						else if (ThisChar == 0x07)
+						{
+							//bell/chime
+							AddCycles(147800);
+							return true;
+						}
+						else if (ThisChar == 0x09)
+						{
+							int NextX = CharX + 1;
+							int LastX = 39;
+							if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+							{
+								LastX = 79;
+							}
+							if (CharX == LastX)
+							{
+								AddCycles(210);	//End of line, no more tab stops
+							}
+							else
+							{
+								int NumC = 246;
+								while (NextX <= LastX && PETTabStop[NextX++])
+								{
+									ScreenX++;
+									NumC += 52;
+								}
+								AddCycles(NumC);
+							}
+							return true;
+						}
+					}
+				}
+			}
+			else
+			{
+				//NumInserts > 0
+				ThisChar |= 0x80;
+				NumInserts--;
+
+				OutputToScreen(ThisChar);
+				return true;
+			}
+		}
+		else
+		{
+			//$20 <= ThisChar <= $7f
+			if (ThisChar == 0x22)
+			{
+				BasicQuote = !BasicQuote;	//This is done with the original value after output to the screen
+			}
+
+			ThisChar &= 0x3f;
+
+			//OUTPUT TO SCREEN
+			if (ReverseMode)
+			{
+				ThisChar |= 0x80;
+			}
+			if (NumInserts > 0)
+			{
+				NumInserts--;
+			}
+			OutputToScreen(ThisChar);
+			return true;
+		}
+	}
+	else if (BasicQuote || ThisChar == 0xff)
+	{
+		//---------------------------------------------
+		//SHIFTED
+		//---------------------------------------------
+
+		ThisChar &= 0x7f;
+
+		if (ThisChar == 0x1b)
+		{
+			NumInserts = 0;
+			ReverseMode = false;
+			KernalQuote = false;
+			return true;
+		}
+
+		if (ThisChar == 0x7f)
+		{
+			ThisChar = 0x5e;
+		}
+
+		if (ThisChar < 0x20)
+		{
+			if (ThisChar == 0x0d)
+			{
+				//0x8d
+				OutputCR();
+				return true;
+			}
+			else
+			{
+				if (!KernalQuote)
+				{
+					if (ThisChar == 0x14)
+					{
+						//0x94 - INSERT
+						OutputInsert();
+						return true;
+					}
+					else
+					{
+						if (NumInserts > 0)
+						{
+							ThisChar |= 0xC0;
+
+							if (NumInserts > 0)
+							{
+								NumInserts--;
+							}
+
+							//OUTPUT TO SCREEN
+							OutputToScreen(ThisChar);
+							return true;
+						}
+						else
+						{
+							if (ThisChar == 0x11)
+							{
+								AddCycles(CyclesPerChar);
+								//0x91 - cursor UP
+								if (CharX >= 40)        //Bug fix based on the dir art of Desp-AI-r.d64
+								{
+									CharX -= 40;
+								}
+								else if (CharY > 0 && ScreenY > 0)	//Do not let cursos move up beyond top row of screen
+								{
+									CharY--;
+									if (ScrRam[(size_t)(CharY * 80) + 40] != 00)
+									{
+										CharX += 40;
+									}
+								}
+								if (ScreenY > 0)
+								{
+									ScreenY--;
+								}
+								return true;
+							}
+							else if (ThisChar == 0x12)
+							{
+								//0x92
+								ReverseMode = false;
+								return true;
+							}
+							else if (ThisChar == 0x1d)
+							{
+								AddCycles(CyclesPerChar);
+								//0x9d - cursor left
+
+								if (ScreenX == 0 && ScreenY == 0)
+								{
+									return true;
+								}
+
+								CharX--;
+								if (CharX < 0)
+								{
+									if (CharY == 0 || ScreenY == 0)
+									{
+										CharX = 0;
+										return true;
+									}
+									else
+									{
+										CharY--;
+										if (ScrRam[(size_t)(CharY * 80) + 40] == 0x00)
+										{
+											CharX = 39;
+										}
+										else
+										{
+											CharX = 79;
+										}
+									}
+								}
+
+								if (ScreenX > 0)
+								{
+									ScreenX--;
+								}
+								else if (ScreenY > 0)
+								{
+									ScreenX = 39;
+									ScreenY--;
+								}
+								return true;
+							}
+							else if (ThisChar == 0x13)
+							{
+								AddCycles(CyclesPerClr);
+								//0x93 - clear screen
+								int i = ScreenY;
+								while (i > 0)
+								{
+									if (CharX >= 40)
+									{
+										if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+										{
+											CharX = 0;
+										}
+										else
+										{
+											CharY--;
+										}
+									}
+									else
+									{
+										CharY--;
+										if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
+										{
+											CharX = 40;
+										}
+									}
+									i--;
+								}
+								//CharY -= ScreenY;
+								CharX = 0;
+								ScreenX = 0;
+								ScreenY = 0;
+								for (size_t i = 0; i < ScrRam.size(); i++)
+								{
+									ScrRam[i] = 0x00;
+									ColRam[i] = 0xff;
+								}
+								return true;
+							}
+							else if (ThisChar == 0x16)
+							{
+								//$96 - PET: erase to left (excluding CharX)
+								for (size_t i = 0; i < CharX; i++)
+								{
+									ScrRam[(size_t)(CharY * 80) + i] = 0x20;
+								}
+								AddCycles(185 + CharX * 14);
+								return true;
+							}
+							else if (ThisChar == 0x0e)
+							{
+								//$8e - PET: uppercase charset
+								{
+									AddCycles(CyclesPerChar);
+									CharSet = 0;
+									return true;
+								}
+							}
+							else if (ThisChar == 0x07)
+							{
+								//$87 - PET: bell/chime
+								AddCycles(147800);
+								return true;
+							}
+							else if (ThisChar == 0x09)
+							{
+								//$89 - PET: set/clear tab stop
+								PETTabStop[(size_t)CharX] = !PETTabStop[(size_t)CharX];
+
+								return true;
+							}
+							else
+							{
+								return true;
+							}
+						}
+					}
+				}
+				else
+				{
+					ThisChar |= 0xc0;
+
+					if (NumInserts > 0)
+					{
+						NumInserts--;
+					}
+
+					OutputToScreen(ThisChar);
+					return true;
+				}
+			}
+		}
+		else
+		{
+			ThisChar |= 0x40;
+
+			if (ReverseMode)
+			{
+				ThisChar |= 0x80;
+			}
+
+			if (NumInserts > 0)
+			{
+				NumInserts--;
+			}
+
+			OutputToScreen(ThisChar);
+			return true;
+		}
+	}
+	else
+	{
+		unsigned char TokenIndex = ThisChar - 0x80;
+
+		string BasicCommand = BasicTokenNames[(size_t)TokenIndex];
+
+		for (size_t i = 0; i < BasicCommand.size(); i++)
+		{
+			unsigned char B = BasicCommand[i];
+			PETchrout(B);
+		}
+	}
+
+	return true;
+
+}
+
+//----------------------------------------------------------------------------------------------------------------------------------------------------
+
 bool chrout(unsigned char ThisChar)
 {
-	unsigned char OrigChar = ThisChar;
-	
-	//Direct implementation of the KERNAL CHROUT routine
+	if (argTargetMachine != "c64")
+	{
+		return PETchrout(ThisChar);
+	}
+
     if (ThisChar < 0x80)
     {
         //---------------------------------------------
         //UNSHIFTED
         //---------------------------------------------
-
-		if (argTargetMachine != "c64")
-		{
-			if (ThisChar == 0x1b)
-			{
-				NumInserts = 0;
-				InvertedText = false;
-				KernalQuote = false;
-				return true;
-			}
-		}
 
         if (ThisChar == 0x0d)
         {       
@@ -1386,7 +1854,6 @@ bool chrout(unsigned char ThisChar)
                             NumInserts--;
                         }
                         
-                        //OUTPUT TO SCREEN
                         OutputToScreen(ThisChar);
                         return true;
                     }
@@ -1395,13 +1862,13 @@ bool chrout(unsigned char ThisChar)
                         //Not quoted text
                         if (ThisChar == 0x12)
                         {
-                            InvertedText = true;
+                            ReverseMode = true;
                             return true;
                         }
                         else if (ThisChar == 0x13)
                         {                       
-							AddCycles(CyclesPerChar);
 							//Home
+							AddCycles(CyclesPerChar);
                             int i = ScreenY;
                             while (i > 0)
                             {
@@ -1434,8 +1901,8 @@ bool chrout(unsigned char ThisChar)
                         }
                         else if (ThisChar == 0x1d)
                         {
-							AddCycles(CyclesPerChar);
 							//Crsr Right
+							AddCycles(CyclesPerChar);
                             CharX++;
                             if (CharX == 40)
                             {
@@ -1495,99 +1962,47 @@ bool chrout(unsigned char ThisChar)
                             CharSet = 1;					//CHROUT writes $d018 unconditionally, without checking whether charset switch is enabled
                             return true;
                         }
-						else if (argTargetMachine == "c64")
-                        {
-							if (ThisChar == 0x08)
-							{
-								AddCycles(CyclesPerChar);
-								//Upper/lower case flag OFF
-								CharSetSwitchEnabled = false;
-								return true;
-							}
-							else if (ThisChar == 0x09)
-							{
-								AddCycles(CyclesPerChar);
-								//Upper/lower case flag ON
-								CharSetSwitchEnabled = true;
-								return true;
-							}
-							else if (ThisChar == 0x05)
-                            {
-								AddCycles(CyclesPerChar);
-								CurrentColor = ColorWhite;
-                                return true;
-                            }
-                            else if (ThisChar == 0x1c)
-                            {
-								AddCycles(CyclesPerChar);
-								CurrentColor = ColorRed;
-                                return true;
-                            }
-                            else if (ThisChar == 0x1e)
-                            {
-								AddCycles(CyclesPerChar);
-								CurrentColor = ColorGreen;
-                                return true;
-                            }
-                            else if (ThisChar == 0x1f)
-                            {
-								AddCycles(CyclesPerChar);
-								CurrentColor = ColorBlue;
-                                return true;
-                            }
-                            //color codes
-                            //0x90,0x05,0x1c,0x9f,0x9c,0x1e,0x1f,0x9e
-                            //0x81,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b
-                        }
-						else if (argTargetMachine !="c64")		//PET-specific control codes (only 40-column BASIC 4 codes)
+						else if (ThisChar == 0x08)
 						{
-							if (ThisChar == 0x10)
-							{
-								//erase to end of line (does not appear to update cursor column or line, does not delete very last char)
-								int LastX = 39;
-								if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
-								{
-									LastX = 79;
-								}
-								for (size_t i = CharX; i < LastX; i++)
-								{
-									ScrRam[(size_t)(CharY * 80) + i] = 0x20;
-								}
-								AddCycles(185 + (LastX - CharX) * 14);
-								return true;
-							}
-							else if (ThisChar == 0x07)
-							{
-								//bell/chime
-								AddCycles(147800);
-								return true;
-							}
-							else if (ThisChar == 0x09)
-							{
-								//TODO: next tab stop							
-								int NextX = CharX + 1;
-								int LastX = 39;
-								if (ScrRam[(size_t)(CharY * 80) + 40] != 0x00)
-								{
-									LastX = 79;
-								}
-								if (CharX == LastX)
-								{
-									AddCycles(210);	//End of line, no more tab stops
-								}
-								else
-								{
-									int NumC = 246;
-									while (NextX <= LastX && PETTabStop[NextX++])
-									{
-										ScreenX++;
-										NumC += 52;
-									}
-									AddCycles(NumC);
-								}
-								return true;
-							}
+							AddCycles(CyclesPerChar);
+							//Upper/lower case flag OFF
+							CharSetSwitchEnabled = false;
+							return true;
 						}
+						else if (ThisChar == 0x09)
+						{
+							AddCycles(CyclesPerChar);
+							//Upper/lower case flag ON
+							CharSetSwitchEnabled = true;
+							return true;
+						}
+						else if (ThisChar == 0x05)
+                        {
+							AddCycles(CyclesPerChar);
+							CurrentColor = ColorWhite;
+                            return true;
+                        }
+                        else if (ThisChar == 0x1c)
+                        {
+							AddCycles(CyclesPerChar);
+							CurrentColor = ColorRed;
+                            return true;
+                        }
+                        else if (ThisChar == 0x1e)
+                        {
+							AddCycles(CyclesPerChar);
+							CurrentColor = ColorGreen;
+                            return true;
+                        }
+                        else if (ThisChar == 0x1f)
+                        {
+							AddCycles(CyclesPerChar);
+							CurrentColor = ColorBlue;
+                            return true;
+                        }
+                        //color codes
+                        //0x90,0x05,0x1c,0x9f,0x9c,0x1e,0x1f,0x9e
+                        //0x81,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b
                     }
                 }
             }
@@ -1605,27 +2020,20 @@ bool chrout(unsigned char ThisChar)
         {
 			if (ThisChar == 0x22)
 			{
-				QuotedText = !QuotedText;
+				BasicQuote = !BasicQuote;		//This is done with the ORIGiNAL ThisChar, after output to the screen
 			}
 
-			if (argTargetMachine != "c64")
+			if (ThisChar < 0x60)
 			{
 				ThisChar &= 0x3f;
 			}
 			else
 			{
-				if (ThisChar < 0x60)
-				{
-					ThisChar &= 0x3f;
-				}
-				else
-				{
-					ThisChar &= 0xdf;
-				}
+				ThisChar &= 0xdf;
 			}
 
            //OUTPUT TO SCREEN
-            if (InvertedText)
+            if (ReverseMode)
             {
                 ThisChar |= 0x80;
             }
@@ -1633,28 +2041,17 @@ bool chrout(unsigned char ThisChar)
             {
                 NumInserts--;
             }
-            OutputToScreen(ThisChar);
+            OutputToScreen(ThisChar);			//KernalQuote is reversed if the MANIPULATED ThisChar = 0x22
             return true;
         }
     }
-    else if (QuotedText)
+    else if (BasicQuote)
     {
         //---------------------------------------------
         //SHIFTED
         //---------------------------------------------
 
         ThisChar &= 0x7f;
-
-		if (argTargetMachine != "c64")
-		{
-			if (ThisChar == 0x1b)
-			{
-				NumInserts = 0;
-				InvertedText = false;
-				KernalQuote = false;
-				return true;
-			}
-		}
 
         if (ThisChar == 0x7f)
         {
@@ -1721,7 +2118,7 @@ bool chrout(unsigned char ThisChar)
                             else if (ThisChar == 0x12)
                             {
                                 //0x92
-                                InvertedText = false;
+                                ReverseMode = false;
                                 return true;
                             }
                             else if (ThisChar == 0x1d)
@@ -1806,45 +2203,6 @@ bool chrout(unsigned char ThisChar)
                                 }
                                 return true;
                             }
-							else if (argTargetMachine != "c64")
-							{
-								if (ThisChar == 0x16)
-								{
-									//$96 - PET: erase to left (excluding CharX)
-									for (size_t i = 0; i < CharX; i++)
-									{
-										ScrRam[(size_t)(CharY * 80) + i] = 0x20;
-									}
-									AddCycles(185 + CharX * 14);
-									return true;
-								}
-								else if (ThisChar == 0x0e)
-								{
-									//$8e - PET: uppercase charset
-									{
-										AddCycles(CyclesPerChar);
-										CharSet = 0;
-										return true;
-									}
-								}
-								else if (ThisChar == 0x07)
-								{
-									//$87 - PET: bell/chime
-									AddCycles(147800);
-									return true;
-								}
-								else if (ThisChar == 0x09)
-								{
-									//$89 - PET: set/clear tab stop
-									PETTabStop[(size_t)CharX] = !PETTabStop[(size_t)CharX];
-
-									return true;
-								}
-								else
-								{
-									return true;
-								}
-							}
 							else
                             {
                                 ThisChar |= 0x80;
@@ -1920,7 +2278,7 @@ bool chrout(unsigned char ThisChar)
             //SET UP SCREEN PRINT - $E691
             ThisChar |= 0x40;
 
-            if (InvertedText)
+            if (ReverseMode)
             {
                 ThisChar |= 0x80;
             }
@@ -1946,27 +2304,24 @@ bool chrout(unsigned char ThisChar)
 		{
 			unsigned char TokenIndex = ThisChar - 0x80;
 
-			if (argTargetMachine == "c64")
+			while (TokenIndex >= NumBasic2Tokens)
 			{
-				while (TokenIndex >= NumBasic2Tokens)
+				if (TokenIndex == NumBasic2Tokens)
 				{
-					if (TokenIndex == NumBasic2Tokens)
-					{
-						//0x00 value in the end of the BASIC command table
+					//0x00 value in the end of the BASIC command table
 
-						OutputCR();
-						string S = "?SYNTAX  ERROR";
-						for (size_t i = 0; i < S.size(); i++)
-						{
-							unsigned char B = S[i];
-							chrout(B);
-						}
-						return false;
-					}
-					else
+					OutputCR();
+					string S = "?SYNTAX  ERROR";
+					for (size_t i = 0; i < S.size(); i++)
 					{
-						TokenIndex -= NumBasic2Tokens;
+						unsigned char B = S[i];
+						chrout(B);
 					}
+					return false;
+				}
+				else
+				{
+					TokenIndex -= NumBasic2Tokens;
 				}
 			}
 
@@ -2459,6 +2814,13 @@ bool CreateDirList()
 	DLOffset = 0x01;
 	Y = 0x01;
 
+	int BasicOffset = 0x800;
+
+	if (argTargetMachine != "c64")
+	{
+		BasicOffset = 0x400;
+	}
+
 	while (DirList[DLOffset + Y] != 0)
 	{
 		Y = 0x04;
@@ -2470,7 +2832,7 @@ bool CreateDirList()
 		size_t NextOffset = DLOffset + Y;
 
 		DirList[DLOffset] = (unsigned char)(NextOffset % 256);
-		DirList[DLOffset + 1] = (unsigned char)(((NextOffset + 0x800) / 256) % 256);
+		DirList[DLOffset + 1] = (unsigned char)(((NextOffset + BasicOffset) / 256) % 256);
 
 		DLOffset = NextOffset;
 
@@ -2626,7 +2988,7 @@ void ListDir()
 				break;
 			}
 		}
-		QuotedText = false;
+		BasicQuote = false;
 
 		//AddCycles(434- CyclesPerChar);
 
@@ -5933,7 +6295,7 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "tiki_nui_GP";
+		string FN = "The_Violators-CD_s1";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
