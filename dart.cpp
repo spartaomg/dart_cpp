@@ -25,6 +25,9 @@ int CyclesPerBlockCnt = 8900;
 int CyclesPerFrame = 19656;
 int CyclesPerReverseMode = 409;
 
+int PETCyclesPerChime = 147800;
+int PETCyclesEE_FE = 11558;
+
 const int StdDiskSize = (664 + 19) * 256;
 const int ExtDiskSize = StdDiskSize + (85 * 256);
 const int D81DiskSize = 819200;
@@ -131,7 +134,7 @@ string C64PaletteNames[23] {
 
 const int NumBasic2Tokens = 76;
 const int NumBasic4Tokens = 91;
-string BasicTokenNames[91]{
+string BasicTokenNames[128]{
 	"END",   "FOR",   "NEXT",  "DATA",  "INPUT#", "INPUT", "DIM",    "READ",
 	"LET",   "GOTO",  "RUN",   "IF",    "RESTORE","GOSUB", "RETURN", "REM",
 	"STOP",  "ON",    "WAIT",  "LOAD",  "SAVE",   "VERIFY","DEF",    "POKE",
@@ -143,9 +146,21 @@ string BasicTokenNames[91]{
 	"TAN",   "ATN",   "PEEK",  "LEN",   "STR$",   "VAL",   "ASC",    "CHR$",
 	"LEFT$", "RIGHT$","MID$",  "GO",	"CONCAT", "DOPEN", "DCLOSE", "RECORD",
 	"HEADER","COLLECT","BACKUP","COPY", "APPEND", "DSAVE", "DLOAD",  "CATALOG",
-	"RENAME", "SCRATCH","DIRECTORY"
+	"RENAME", "SCRATCH", "DIRECTORY", "",											// 0xd8, 0xd9, 0xda,!0xdb
+	"SYNTAX", "RETURN WITHOUT GOSUB", "OUT OF DATA", "ILLEGAL QUANTITY",			// 0xdc, 0xdd, 0xde, 0xdf
+	"OVERFLOW", "OUT OF MEMORY", "UNDEF'D STATEMENT", "BAD SUBSCRIPT",				// 0xe0, 0xe1, 0xe2, 0xe3
+	"REDIM'D ARRAY", "DIVISION BY ZERO", "ILLEGAL DIRECT", "TYPE MISMATCH",			// 0xe4, 0xe5, 0xe6, 0xe7
+	"STRING TOO LONG", "FILE DATA", "FORMULA TOO COMPLEX", "CAN'T CONTINUE",		// 0xe8, 0xe9, 0xea, 0xeb
+	"UNDEF'D FUNCTION ERROR", "", "(", "(",											// 0xec,!0xed, 0xee, 0xef
+	"(", "(", "=", "I",																// 0xf0, 0xf1, 0xf2, 0xf3
+	"", "P", "!%", "GP",															//*0xf4, 0xf5, 0xf6, 0xf7
+	"=", "", "F=", "",																// 0xf8,*0xf9, 0xfa,*0xfb
+	"G]", "P", "%",""																// 0xfc, 0xfd,#0xfe,*0xff
 };
-
+// ! = $SYNTAX ERROR
+// * = skipped value (0xff is handled elsewhere and outputs a pi char)
+// # = char + chime
+//
 unsigned int BkgColor = DefaultBkgColor;  // ColorBlue;       //dark blue
 //unsigned int ForeColor = ColorLtBlue;      //light blue
 
@@ -1309,6 +1324,20 @@ void OutputCR()
 
 	AddCycles(434);
 
+	size_t Pos = (size_t)(CharY * 80) + CharX;
+
+	if (Pos >= ScrRam.size())
+	{
+		ScrRam.resize((size_t)(CharY + 1) * 80);
+		ColRam.resize((size_t)(CharY + 1) * 80);
+
+		for (size_t i = ScrRam.size() - 80; i < ScrRam.size(); i++)
+		{
+			ScrRam[i] = 0x00;
+			ColRam[i] = 0xff;
+		}
+	}
+
 	if (CharX < 40 && ScrRam[(size_t)CharY * 80 + 40] != 0x00)
 	{
 		//If we are on the first half of a double line then Return will move the cursor two lines down
@@ -1504,7 +1533,7 @@ bool PETchrout(unsigned char ThisChar)
 						else if (ThisChar == 0x07)
 						{
 							//bell/chime
-							AddCycles(147800);
+							AddCycles(PETCyclesPerChime);
 							return true;
 						}
 						else if (ThisChar == 0x09)
@@ -1753,7 +1782,7 @@ bool PETchrout(unsigned char ThisChar)
 							else if (ThisChar == 0x07)
 							{
 								//$87 - bell/chime
-								AddCycles(147800);
+								AddCycles(PETCyclesPerChime);
 								return true;
 							}
 							else if (ThisChar == 0x09)
@@ -1804,19 +1833,47 @@ bool PETchrout(unsigned char ThisChar)
 	}
 	else
 	{
-		unsigned char TokenIndex = ThisChar - 0x80;
+		int TokenIndex = ThisChar - 0x80;
+		
+		if (TokenIndex == NumBasic4Tokens || ThisChar == 0xed)
+		{
+			//0x00 values trigger exit with syntax error
 
-		string BasicCommand = BasicTokenNames[(size_t)TokenIndex];
+			OutputCR();
+			string S = "?SYNTAX  ERROR";
+			for (size_t i = 0; i < S.size(); i++)
+			{
+				unsigned char B = S[i];
+				PETchrout(B);
+			}
+			return false;
+		}
+		else if (ThisChar == 0xf4 || ThisChar == 0xf9 || ThisChar == 0xfb)
+		{
+			AddCycles(PETCyclesEE_FE);
+			return true;	//skip these values
+		}
+
+		string BasicCommand = BasicTokenNames[TokenIndex];
 
 		for (size_t i = 0; i < BasicCommand.size(); i++)
 		{
 			unsigned char B = BasicCommand[i];
 			PETchrout(B);
 		}
+
+		if (ThisChar >= 0xee)
+		{
+			AddCycles(PETCyclesEE_FE);
+		}
+
+		if (ThisChar == 0xfe)
+		{
+			AddCycles(PETCyclesPerChime);
+		}
 	}
 
 	return true;
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -2300,7 +2357,8 @@ bool chrout(unsigned char ThisChar)
         }
     }
 	else
-	{	//Unquoted text, char code > 0x7f - can only happen in header, interpreted as BASIC token and must be converted to BASIC command , except 0xff (pi) and 0xcc (syntax error)
+	{	//Unquoted text, char code > 0x7f - can only happen in header, interpreted as BASIC token and must be converted to BASIC command
+		//except 0xff (pi) and 0xcc (syntax error)
 		if (ThisChar == 0xff)
 		{
 			ThisChar = 0x5e | 0x80;		//inverted Pi
@@ -2343,7 +2401,6 @@ bool chrout(unsigned char ThisChar)
 	}
 
 	return true;
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -2952,8 +3009,13 @@ void ListDir()
 	}
 
 	size_t Offset = 0x01;
+	unsigned char BasicRamHi = 8;
+	if (argTargetMachine != "c64")
+	{
+		BasicRamHi = 4;
+	}
 	unsigned char NextHi = DirList[Offset + 1];
-	size_t NextOffset = DirList[Offset] + ((NextHi - 8) * 256);
+	size_t NextOffset = DirList[Offset] + ((NextHi - BasicRamHi) * 256);
 
 	bool ListError = false;
 
@@ -3003,7 +3065,7 @@ void ListDir()
 
 		Offset = NextOffset;
 		NextHi = DirList[Offset + 1];
-		NextOffset = DirList[Offset] + ((NextHi - 8) * 256);
+		NextOffset = DirList[Offset] + ((NextHi - BasicRamHi) * 256);
 	}
 
 	string ReadyMsg = "READY.";
@@ -6302,7 +6364,7 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "The_Violators-CD_s1";
+		string FN = "TEST-HeaderTokens-vs-DART";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
