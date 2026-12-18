@@ -28,8 +28,6 @@ int CyclesPerReverseMode = 409;
 int PETCyclesPerChime = 147800;
 int PETCyclesEE_FE = 11558;
 
-bool LastTokenWasError = false;
-
 const int StdDiskSize = (664 + 19) * 256;
 const int ExtDiskSize = StdDiskSize + (85 * 256);
 const int D81DiskSize = 819200;
@@ -66,7 +64,7 @@ int NumSkippedEntries = 0;      //We are overwriting the whole directory by defa
 int FirstImportedEntry = 1;     //We start import with the first entry by default
 int LastImportedEntry = 0xffff; //We import the whole directory art by default
 
-int EntryIndex = 0;             //Index of current entry, will be compared to FirstImportedentry and LastImportedEntry
+int EntryIndex = 0;             //Index of current entry, will be compared to FirstImportedEntry and LastImportedEntry
 
 string DirEntry = "";
 string DirArt = "";
@@ -164,7 +162,6 @@ string BasicTokenNames[128]{
 // # = char + chime
 //
 unsigned int BkgColor = DefaultBkgColor;  // ColorBlue;       //dark blue
-//unsigned int ForeColor = ColorLtBlue;      //light blue
 
 enum class DiskFormat
 {
@@ -628,7 +625,6 @@ bool WriteBinaryFile(string FileName, vector <unsigned char> binfile)
         cerr << "***ABORT***\tError opening file for writing disk image " << FileName << ".bin\n\n";
         return false;
     }
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -658,7 +654,6 @@ bool WriteBinaryFile()
         cerr << "***ABORT***\tError opening file for writing disk image " << OutFileName << "\n\n";
         return false;
     }
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -901,10 +896,8 @@ void DrawGifChar(unsigned char Char, unsigned char Col, int GifX, int GifY)
 					SetGifPixel((size_t)GifX + x, (size_t)GifY + y, BkgColor);
 				}
 			}
-
         }
     }
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1013,7 +1006,6 @@ bool NextLine()
 		FirstScreenLineIndex++;
 		ScreenY = 24;
 		AddCycles(CyclesPerScroll);
-		//CreateGifFrame(2);
 	}
 
 	return true;
@@ -1313,7 +1305,6 @@ void OutputToScreen(unsigned char ThisChar)
         ScreenX = 0;
 		NextLine();
     }
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1858,14 +1849,12 @@ bool PETchrout(unsigned char ThisChar)
 			}
 			return false;
 		}
-		else if (ThisChar == 0xf4 || ThisChar == 0xf9 || ThisChar == 0xfb)
+		
+		if (ThisChar == 0xf4 || ThisChar == 0xf9 || ThisChar == 0xfb)
 		{
-			LastTokenWasError = false;
 			AddCycles(PETCyclesEE_FE);
 			return true;	//skip these values
 		}
-
-		LastTokenWasError = (ThisChar >= 0xdc && ThisChar <= 0xec);
 
 		string BasicCommand = BasicTokenNames[TokenIndex];
 
@@ -2828,7 +2817,6 @@ bool CreateDirList()
 			}
 
 			DirList[DLOffset++] = 0x00;
-
 		}
 
 		DirPos += 32;
@@ -2961,7 +2949,6 @@ void ListDir()
 			DisplayText(S);
 			chrout(0x0d);
 			CycleCount = 0;
-
 		}
 		else
 		{
@@ -3138,7 +3125,6 @@ bool ConvertD64ToGif()
 	cout << "\n";
 
 	return true;
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -3187,8 +3173,6 @@ void MarkSectorAsUsed(vector<unsigned char>& DiskImage,size_t T, size_t S)
     }
 
     DiskImage[NumSectorPtr] = NumUnusedSectors;
-    
-    //cout << hex << T << "\t" << S << "\t" << (int)NumUnusedSectors << "\n";
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -3228,7 +3212,6 @@ void MarkSectorAsFree(size_t T, size_t S)
     }
 
     OutDisk[NumSectorPtr] = NumUnusedSectors;
-
 }
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -3343,8 +3326,8 @@ void FindNextEmptyDirSector()
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-void FindNextDirPos() {
-
+void FindNextDirPos()
+{
     if (DirPos == 0)
     {
         DirPos = 2;
@@ -3360,22 +3343,11 @@ void FindNextDirPos() {
                 
                 int NextT = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 0];
                 int NextS = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 1];
-                
-                //if (NextT != 18)
-                //{
-                //    //DART doesn't support directories outside track 18
-                //    DirSector = 0;
-                //    DirPos = 0;
-                //    cout << "***INFO***\tThis directory sector chain leaves track 18. DART doesn't support directories outside track 18!\n";
-                //    return;
-                //}
-                //else
-                //{
-                    //Otherwise, go to next dir sector in T:S chain and overwrite first directory entry
-                    DirTrack = NextT;
-                    DirSector = NextS;
-                    DirPos = 2;
-                //}
+
+				//Go to next dir sector in T:S chain and overwrite first directory entry
+                DirTrack = NextT;
+                DirSector = NextS;
+                DirPos = 2;
             }
             else
             {
@@ -3403,13 +3375,6 @@ void FindNextDirPos() {
 
 bool FindLastUsedDirPos()
 {
-    //Check if the BAM shows free sectors on track 18
-    //if (OutDisk[OutTrack[DirTrack] + (size_t)(18 * 4)] == 0)
-    //{
-        //cerr << "***ABORT***OutTrack 18 is full. DART is unable to append to this directory.\n";
-        //return false;
-    //}
-
     NumDirEntries = 0;
 
     vector<unsigned char> SectorChain(5000, 0);
@@ -3429,12 +3394,6 @@ bool FindLastUsedDirPos()
 
         DirTrack = OutDisk[DiskPos + 0];
         DirSector = OutDisk[DiskPos + 1];
-
-        //if (DirTrack != 18)
-        //{
-            //cerr << "***ABORT***The directory on this disk extends beyond track 18. DART only supports directories on track 18.\n";
-            //return false;
-        //}
 
         TrackChain[++ChainIndex] = DirTrack;
         SectorChain[ChainIndex] = DirSector;
@@ -3470,45 +3429,9 @@ bool FindLastUsedDirPos()
         }
     }
 
-    //if (NumDirEntries == MaxNumDirEntries - 1)
-    //{
-        //cerr << "***ABORT***\tThe target directory already contains the maximum number of " << (dec) << MaxNumDirEntries << " entries. No more entries can be appended!\n";
-        //return false;
-    //}
-    //else
-    //{
-        return true;
-    //}
+	return true;
 }
 
-//----------------------------------------------------------------------------------------------------------------------------------------------------------
-/*
-void DeleteOldDir()
-{
-    //Free up unused dir sectors from old T:S chain in Overwrite Mode
-    
-    int NextT = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 0];
-    int NextS = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 1];
-
-    OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 0] = 0;
-    OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 1] = 0xff;
-
-    while (NextT != 0)
-    {
-        DirTrack = NextT;
-        DirSector = NextS;
-        
-        NextT = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 0];
-        NextS = OutDisk[OutTrack[DirTrack] + (DirSector * 256) + 1];
-
-        for (int i = 0; i < 256; i++)
-        {
-            OutDisk[OutTrack[DirTrack] + (DirSector * 256) + i] = 0;
-        }
-        MarkSectorAsFree(DirTrack, DirSector);
-    }
-}
-*/
 //----------------------------------------------------------------------------------------------------------------------------------------------------
 
 bool SkipDirEntries()
@@ -3941,12 +3864,12 @@ bool OpenOutFile()
             return false;
         }
 
-        FixBAM(OutDisk);        //Earlier Sparkle versions didn't mark DirArt and internal directory sectors off in the BAM
+        FixBAM(OutDisk);		//Earlier Sparkle versions didn't mark DirArt and internal directory sectors off in the BAM
     }
 
     DirTrack = OutFormatDirTrack;
     DirSector = OutFormatDirStartSector;
-    DirPos = 0;             //This will allow to start with the very first dir slot in overwrite mode
+    DirPos = 0;					//This will allow to start with the very first dir slot in overwrite mode
 
     return true;
 
@@ -4059,13 +3982,9 @@ bool ImportFromDiskImage()
         }
     }
     
-    //DirTrack = 18;
-    //DirSector = 1;
-
     size_t Trk = InFormatDirTrack;
     size_t Sct = InFormatDirStartSector;
 
-    //bool DirFull = false;
     size_t InPtr{};
 
     //Copy Dir Entries until
@@ -4267,7 +4186,6 @@ bool ImportFromBinary() {
                     {
                         OutDisk[OutTrack[DirTrack] + (DirSector * 256) + DirPos + 3 + i] = Petscii2DirArt[DA[EntryStart + i]];
                     }
-
                 }
                 else
                 {
@@ -4335,7 +4253,6 @@ bool AddCArrayDirEntry(int RowLen)
             {
                 break;
             }
-
         }
         NumEntries++;
     }
@@ -4561,8 +4478,6 @@ bool AddAsmDirEntry(string AsmDirEntry)
     {
         if ((EntrySegments[0].find('[') != string::npos) && (EntrySegments[0].find("name") != string::npos) && (EntrySegments[0].find('=') != string::npos))
         {
-            //FileType = 0x80;  //DEL default file type
-
             if (NumSegments > 3)
             {
                 if ((EntrySegments[2].find("type") != string::npos) && (EntrySegments[2].find('=') != string::npos))
@@ -5429,12 +5344,6 @@ bool DecodeBmp()
 
     memcpy(&BmpInfoHeader, &ImgRaw[BIH], sizeof(BmpInfoHeader));
 
-    //if (BmpInfoHeader.biWidth % 128 != 0)
-    //{
-        //cerr << "***ABORT***\tUnsupported BMP size. The image must be 128 pixels (16 chars) wide or a multiple of it if resized.\n";
-        //return false;
-    //}
-
     if ((BmpInfoHeader.biCompression != 0) && (BmpInfoHeader.biCompression != 3))
     {
         cerr << "***ABORT***\tUnsupported BMP format. Sparkle can only work with uncompressed BMP files.\nT";
@@ -5590,7 +5499,6 @@ unsigned char IdentifyChar(int PixelCnt, size_t cx, size_t cy)
 
 bool Import384()
 {
-
     size_t cy = ScrTop;
 
     //FIND DIR HEADER
@@ -5690,7 +5598,6 @@ bool Import384()
         {
             break;
         }
-
     }
 
     if (!HeaderFound)
@@ -5882,7 +5789,6 @@ bool Import384()
                     return true;
                 }
             }
-
         }
         else
         {
@@ -5906,7 +5812,6 @@ bool Import384()
 
 void FindMplr()
 {
-
     if (ImgWidth % 384 == 0)
     {
         HasBorders = true;
@@ -5953,7 +5858,6 @@ void FindMplr()
                     break;
                 }
             }
-
         }
 
         if (Match)
@@ -5975,7 +5879,6 @@ void FindMplr()
                     break;
                 }
             }
-
         }
 
         if (Match)
@@ -6004,7 +5907,6 @@ void FindMplr()
         HasBorders = false;
         Mplr = ImgWidth / 128;
     }
-
 }
 
 bool Import128()
