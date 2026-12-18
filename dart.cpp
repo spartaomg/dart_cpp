@@ -28,6 +28,8 @@ int CyclesPerReverseMode = 409;
 int PETCyclesPerChime = 147800;
 int PETCyclesEE_FE = 11558;
 
+bool LastTokenWasError = false;
+
 const int StdDiskSize = (664 + 19) * 256;
 const int ExtDiskSize = StdDiskSize + (85 * 256);
 const int D81DiskSize = 819200;
@@ -151,7 +153,7 @@ string BasicTokenNames[128]{
 	"OVERFLOW", "OUT OF MEMORY", "UNDEF'D STATEMENT", "BAD SUBSCRIPT",				// 0xe0, 0xe1, 0xe2, 0xe3
 	"REDIM'D ARRAY", "DIVISION BY ZERO", "ILLEGAL DIRECT", "TYPE MISMATCH",			// 0xe4, 0xe5, 0xe6, 0xe7
 	"STRING TOO LONG", "FILE DATA", "FORMULA TOO COMPLEX", "CAN'T CONTINUE",		// 0xe8, 0xe9, 0xea, 0xeb
-	"UNDEF'D FUNCTION ERROR", "", "(", "(",											// 0xec,!0xed, 0xee, 0xef
+	"UNDEF'D FUNCTION", " ERROR", "(", "(",											// 0xec,!0xed, 0xee, 0xef
 	"(", "(", "=", "I",																// 0xf0, 0xf1, 0xf2, 0xf3
 	"", "P", "!%", "GP",															//*0xf4, 0xf5, 0xf6, 0xf7
 	"=", "", "F=", "",																// 0xf8,*0xf9, 0xfa,*0xfb
@@ -1832,15 +1834,23 @@ bool PETchrout(unsigned char ThisChar)
 		}
 	}
 	else
-	{
+	{	
 		int TokenIndex = ThisChar - 0x80;
 		
 		if (TokenIndex == NumBasic4Tokens || ThisChar == 0xed)
 		{
-			//0x00 values trigger exit with syntax error
+			if (ThisChar == 0xed)
+			{
+				string S = BasicTokenNames[TokenIndex];
+				for (size_t i = 0; i < S.size(); i++)
+				{
+					unsigned char B = S[i];
+					PETchrout(B);
+				}
+			}
 
 			OutputCR();
-			string S = "?SYNTAX  ERROR";
+			string S = "?SYNTAX ERROR";
 			for (size_t i = 0; i < S.size(); i++)
 			{
 				unsigned char B = S[i];
@@ -1850,9 +1860,12 @@ bool PETchrout(unsigned char ThisChar)
 		}
 		else if (ThisChar == 0xf4 || ThisChar == 0xf9 || ThisChar == 0xfb)
 		{
+			LastTokenWasError = false;
 			AddCycles(PETCyclesEE_FE);
 			return true;	//skip these values
 		}
+
+		LastTokenWasError = (ThisChar >= 0xdc && ThisChar <= 0xec);
 
 		string BasicCommand = BasicTokenNames[TokenIndex];
 
