@@ -214,6 +214,10 @@ bool HasBorders = false;
 
 int NumDirEntries = 0;
 
+const int FreeRAMPET8 = 0x2000 - 0x401;
+const int FreeRAMPET16 = 0x4000 - 0x401;
+const int FreeRAMPET32 = 0x8000 - 0x401;
+
 const int MaxNumDirEntriesC64 = ((0xa000 - 0x800) / 0x20) - 2; //1214 + header + blocks free
 const int MaxNumDirEntriesPET8 = ((0x2000 - 0x400) / 0x20) - 2; //222 + header + blocks free
 const int MaxNumDirEntriesPET16 = ((0x4000 - 0x400) / 0x20) - 2; //478 + header + blocks free
@@ -2952,12 +2956,24 @@ void ListDir()
 		}
 		else
 		{
-			S = "*** COMMODORE BASIC 4.0";
+			S = "*** COMMODORE BASIC 4.0 ***";
 			DisplayText(S);
 			chrout(0x0d);
 			CycleCount = 0;
-
-			S = " 31743 BYTES FREE";
+			
+			if (argTargetMachine == "pet8")
+			{
+				S = " " + to_string(FreeRAMPET8);
+			}
+			else if (argTargetMachine == "pet16")
+			{
+				S = " " + to_string(FreeRAMPET16);
+			}
+			else if (argTargetMachine == "pet32")
+			{
+				S = " " + to_string(FreeRAMPET32);
+			}
+			S += " BYTES FREE";
 			DisplayText(S);
 			chrout(0x0d);
 			CycleCount = 0;
