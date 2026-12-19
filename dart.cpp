@@ -1,5 +1,5 @@
 
-#define DEBUG
+//#define DEBUG
 
 #include "common.h"
 #include "thirdparty/gif.h"
@@ -1142,7 +1142,7 @@ void OutputInsert()
 	}
 
 	//Check if logical line ends with a space character
-	if (ScrRam[(size_t)(CharY * 80) + LastX] == 0x20)	
+	if (ScrRam[(size_t)(CharY * 80) + LastX] == 0x20 || ScrRam[(size_t)(CharY * 80) + LastX] == 0x00)
 	{
 		//if last char is space, check if we are on it
 		if (LastX == CharX)
@@ -1509,7 +1509,7 @@ bool PETchrout(unsigned char ThisChar)
 							{
 								LastX = 79;
 							}
-							for (size_t i = CharX; i <= LastX; i++)
+							for (int i = CharX; i <= LastX; i++)
 							{
 								ScrRam[(size_t)(CharY * 80) + i] = 0x20;
 							}
@@ -1758,7 +1758,7 @@ bool PETchrout(unsigned char ThisChar)
 							else if (ThisChar == 0x16)
 							{
 								//$96 - erase to left (excluding CharX)
-								for (size_t i = 0; i < CharX; i++)
+								for (int i = 0; i < CharX; i++)
 								{
 									ScrRam[(size_t)(CharY * 80) + i] = 0x20;
 								}
@@ -2481,7 +2481,7 @@ bool CreatePng()
     Image.resize((size_t)ImgWidth * ImgHeight * 4);
 
     unsigned int BorderColor = c64palettes[(PaletteIdx * 16) + DefaultBorderColor];
-    BkgColor = c64palettes[(PaletteIdx * 16) + ColorBlue];
+    BkgColor = c64palettes[(PaletteIdx * 16) + DefaultBkgColor];
 
     int R0 = (BorderColor >> 16) & 0xff;
     int G0 = (BorderColor >> 8) & 0xff;
@@ -3049,8 +3049,11 @@ void ListDir()
 		while (DirList[Offset + Y] != 0)
 		{
 			unsigned char B = DirList[Offset + Y++];
-			//int intB = (int)B;
-			//cout << intB;
+			//if (Offset == 3359)
+			//{
+			//	int intB = (int)B;
+			//	cout << intB;
+			//}
 			if (!chrout(B))
 			{
 				ListError = true;
@@ -6279,15 +6282,15 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "TEST-HeaderTokens-vs-DART";
+		string FN = "Full_Horizontal_Directory_Logo";
 		
-		InFileName = "c:/darttest/Bugs/" + FN + ".d82";
+		InFileName = "c:/darttest/Bugs/" + FN + ".d64";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
         //argSkippedEntries = "8";
         //argFirstImportedEntry = "16";
         //argEntryType = "del";
         //argPalette = "18";
-		argTargetMachine = "pet32";
+		argTargetMachine = "c64";
 		if (!ConfigureHost())
 		{
 			cerr << "***ABORT***\tUnrecognized target machine type: " << argTargetMachine << "\n";
