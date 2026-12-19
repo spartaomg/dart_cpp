@@ -1,5 +1,5 @@
 
-//#define DEBUG
+#define DEBUG
 
 #include "common.h"
 #include "thirdparty/gif.h"
@@ -963,11 +963,11 @@ void CreateGifFrame(uint32_t Delay)
 			GifX += 8;
 		}
 
-		GifX = ScreenLeft;
-
 		if (ScrRam[(size_t)(RowIndex * 80) + 40] != 0x00)
 		{
+			GifX = ScreenLeft;
 			GifY += 8;
+			
 			for (int j = 40; j < 80; j++)
 			{
 				if (ScrRam[(size_t)(RowIndex * 80) + j] != 0x20)
@@ -2519,39 +2519,38 @@ bool CreatePng()
 
     int PngX = ScreenLeft;
     int PngY = ScreenTop;
-    int i = FirstEntry;
-    
-    while ((size_t)(i * 80) < ScrRam.size())
+    int RowIndex = FirstEntry;
+
+    while ((size_t)(RowIndex * 80) < ScrRam.size())
     {
-        for (int j = 0; j < 40; j++)
-        {
-            if (ScrRam[(size_t)(i * 80) + j] != 0x00)
-            {
-                DrawChar(ScrRam[(size_t)(i * 80) + j], ColRam[(size_t)(i * 80) + j], PngX, PngY);
-            }
-            PngX += 8;
-        }
-        
-        PngX = ScreenLeft;
-        int OldPngY = PngY;
-        
-        for (int j = 40; j < 80; j++)
-        {
-            if ((ScrRam[(size_t)(i * 80) + j] != 0x00) && (ScrRam[(size_t)(i * 80) + j] != 0x20))
-            {
-                if (OldPngY == PngY)
-                {
-                    PngY += 8;
-                }
-                DrawChar(ScrRam[(size_t)(i * 80) + j], ColRam[(size_t)(i * 80) + j], PngX, PngY);
-            }
-            PngX += 8;
-        }
+		for (int j = 0; j < 40; j++)
+		{
+			if (ScrRam[(size_t)(RowIndex * 80) + j] != 0x00)
+			{
+				DrawChar(ScrRam[(size_t)(RowIndex * 80) + j], ColRam[(size_t)(RowIndex * 80) + j], PngX, PngY);
+			}
+			PngX += 8;
+		}
 
-        PngX = ScreenLeft;
-        PngY += 8;
+		if (ScrRam[(size_t)(RowIndex * 80) + 40] != 0x00)
+		{
+			PngX = ScreenLeft;
+			PngY += 8;
 
-        i++;
+			for (int j = 40; j < 80; j++)
+			{
+				if (ScrRam[(size_t)(RowIndex * 80) + j] != 0x20)
+				{
+					DrawChar(ScrRam[(size_t)(RowIndex * 80) + j], ColRam[(size_t)(RowIndex * 80) + j], PngX, PngY);
+				}
+				PngX += 8;
+			}
+		}
+
+		PngX = ScreenLeft;
+		PngY += 8;
+       
+		RowIndex++;
     }
 
     unsigned int errorpng = lodepng::encode(OutFileName, Image, ImgWidth, ImgHeight);
@@ -6298,15 +6297,15 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "TEST-ReverseQuote";
+		string FN = "TEST-LineExtend-vs-DART";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d64";
-        OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
+        OutFileName = "c:/darttest/Bugs/" + FN + ".png";
         //argSkippedEntries = "8";
         //argFirstImportedEntry = "16";
         //argEntryType = "del";
         //argPalette = "18";
-		argTargetMachine = "c64";
+		argTargetMachine = "pet32";
 		if (!ConfigureHost())
 		{
 			cerr << "***ABORT***\tUnrecognized target machine type: " << argTargetMachine << "\n";
