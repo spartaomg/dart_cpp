@@ -1207,7 +1207,7 @@ void OutputToScreen(unsigned char ThisChar)
 {
 	AddCycles(CyclesPerChar);
 
-	if (ThisChar == 0x22)
+	if (ThisChar == 0x22 || (ThisChar == 0x22 + 0x80 && ReverseMode))
 	{
 		KernalQuote = !KernalQuote;
 	}
@@ -6282,7 +6282,7 @@ int main(int argc, char* argv[])
     {
 
     #ifdef DEBUG
-		string FN = "Full_Horizontal_Directory_Logo";
+		string FN = "TEST-ReverseQuote";
 		
 		InFileName = "c:/darttest/Bugs/" + FN + ".d64";
         OutFileName = "c:/darttest/Bugs/" + FN + ".gif";
